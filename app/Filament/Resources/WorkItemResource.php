@@ -72,6 +72,11 @@ class WorkItemResource extends Resource
                             ->default(0)
                             ->suffix('ج.م')
                             ->live(onBlur: true),
+                        Forms\Components\TextInput::make('daily_output')
+                            ->label('إنتاجية اليوم')
+                            ->helperText('كام وحدة الصنايعي (أو الفريق) بيخلّص في اليوم. منها بتتحسب مدة البند في الجدول التفصيلي')
+                            ->numeric()
+                            ->minValue(0.01),
                         Forms\Components\Select::make('sub_phase_template_id')
                             ->label('بند القالب المرتبط')
                             ->helperText('عشان البند ينزل في مكانه في مراحل المشروع ومعاه أسئلة الاستلام')

@@ -67,6 +67,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'manage_payment_milestones',
                 'manage_design_deliverables',
                 'approve_takeoff_site', 'approve_takeoff_office',
+                'manage_project_schedule',
             ],
             // مهندس موقع
             'supervisor' => [
@@ -125,6 +126,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'approve_extra_revision' => 'الموافقة على تعديل تصميم زيادة عن التعديلات المجانية',
                 'approve_takeoff_site' => 'اعتماد حصر الكميات كمهندس تنفيذي',
                 'approve_takeoff_office' => 'اعتماد حصر الكميات كمكتب فني',
+                'manage_project_schedule' => 'عمل الجدول الزمني التفصيلي للبنود وتعديله واعتماده',
             ],
             'المراحل والبنود التنفيذية' => [
                 'view_phases' => 'استعراض المراحل والمهام التنفيذية',

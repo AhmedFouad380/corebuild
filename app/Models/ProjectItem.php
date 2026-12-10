@@ -32,6 +32,9 @@ class ProjectItem extends Model
         'labor_rate',
         'notes',
         'sort_order',
+        'planned_start',
+        'duration_days',
+        'depends_on_id',
     ];
 
     protected $casts = [
@@ -42,6 +45,8 @@ class ProjectItem extends Model
         'labor_total' => 'decimal:2',
         'materials_total' => 'decimal:2',
         'total' => 'decimal:2',
+        'planned_start' => 'date',
+        'duration_days' => 'integer',
     ];
 
     protected static function booted(): void
@@ -54,6 +59,13 @@ class ProjectItem extends Model
             $laborCents = (int) round((float) $item->quantity * (float) $item->labor_rate * 100);
             $item->labor_total = $laborCents / 100;
             $item->total = ((int) round((float) $item->materials_total * 100) + $laborCents) / 100;
+        });
+
+        // A changed schedule (or quantity) is no longer the approved one.
+        static::saved(function (ProjectItem $item) {
+            if ($item->wasChanged(['planned_start', 'duration_days', 'depends_on_id', 'quantity'])) {
+                \App\Services\DetailedScheduleService::unapprove($item->project_id);
+            }
         });
 
         static::saved(function (ProjectItem $item) {
@@ -85,6 +97,17 @@ class ProjectItem extends Model
     public function workItem(): BelongsTo
     {
         return $this->belongsTo(WorkItem::class)->withTrashed();
+    }
+
+    public function dependsOn(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'depends_on_id');
+    }
+
+    /** The day after the last working day, or null before scheduling. */
+    public function plannedEnd(): ?\Carbon\CarbonInterface
+    {
+        return $this->planned_start?->copy()->addDays((int) $this->duration_days);
     }
 
     public function subPhase(): BelongsTo

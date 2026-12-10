@@ -14,6 +14,7 @@ use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationMana
 use App\Filament\Resources\ProjectResource\RelationManagers\PaymentMilestonesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectItemsRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\ScheduleRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\SubPhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\TakeoffSpacesRelationManager;
 use App\Enums\ServiceScope;
@@ -471,6 +472,7 @@ class ProjectResource extends Resource
             DrawingAnalysesRelationManager::class,
             ProjectItemsRelationManager::class,
             EstimatesRelationManager::class,
+            ScheduleRelationManager::class,
             BudgetRelationManager::class,
             CraftsmanAssignmentsRelationManager::class,
             SubPhasesRelationManager::class,

@@ -26,7 +26,7 @@
         @endif
         @if ($schedule['execution_end'])
             <div style="padding: 10px 12px; border-radius: 10px; background: rgba(245,158,11,.14);">
-                <div style="font-size: 11px; opacity: .7;">نهاية التنفيذ (تقديري)</div>
+                <div style="font-size: 11px; opacity: .7;">{{ ($schedule['execution_detailed'] ?? false) ? 'نهاية التنفيذ (الجدول التفصيلي)' : 'نهاية التنفيذ (تقديري)' }}</div>
                 <div style="font-weight: 800;">{{ $date($schedule['execution_end']) }}</div>
             </div>
         @endif
@@ -113,7 +113,7 @@
             @endforeach
         </div>
 
-        @if ($schedule['execution_end'])
+        @if ($schedule['execution_end'] && ! ($schedule['execution_detailed'] ?? false))
             <div style="margin-top: 14px; font-size: 12px; opacity: .7;">
                 مدة التنفيذ تقديرية من المساحة. الجدول التفصيلي بالبنود بيتعمل بعد المقايسة التفصيلية.
             </div>

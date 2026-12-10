@@ -25,6 +25,35 @@ return [
      */
     'design_fee_split' => [50, 30, 20],
 
+    /*
+     * Detailed schedule (DetailedScheduleService): sections run in these waves, one wave after
+     * the other; sections in the same wave run side by side. A section missing here gets a wave
+     * of its own at the end. An item without a daily output in the catalog takes its section's
+     * default days.
+     */
+    'waves' => [
+        ['demolition'],
+        ['earthworks'],
+        ['concrete'],
+        ['masonry'],
+        ['plumbing', 'electrical', 'hvac', 'fire_fighting'],
+        ['plastering'],
+        ['insulation'],
+        ['gypsum'],
+        ['flooring', 'wall_cladding'],
+        ['painting'],
+        ['carpentry', 'aluminum', 'metalwork'],
+        ['fixtures'],
+        ['site'],
+    ],
+
+    'section_default_days' => [
+        'demolition' => 4, 'earthworks' => 7, 'concrete' => 14, 'masonry' => 7, 'insulation' => 3,
+        'plumbing' => 7, 'electrical' => 7, 'hvac' => 5, 'fire_fighting' => 5, 'plastering' => 10,
+        'gypsum' => 7, 'flooring' => 10, 'wall_cladding' => 8, 'painting' => 10, 'carpentry' => 5,
+        'aluminum' => 4, 'metalwork' => 4, 'fixtures' => 4, 'site' => 2,
+    ],
+
     'execution_stages' => [
         'finishing' => $finishing,
         'renovation' => $finishing,

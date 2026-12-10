@@ -56,8 +56,14 @@ class InitialScheduleService
         $designEnd = $chain->isNotEmpty() ? $cursor : null;
         $executionEnd = null;
         $area = (float) $project->area_m2;
+        $detailed = $scope->includesExecution() ? app(DetailedScheduleService::class)->rows($project, $today) : [];
 
-        if ($scope->includesExecution() && $area > 0) {
+        if ($detailed !== []) {
+            // The detailed schedule, item by item, replaces the rough estimate.
+            array_push($rows, ...$detailed);
+            $executionEnd = collect($detailed)->max('end');
+            $cursor = $cursor->max($executionEnd);
+        } elseif ($scope->includesExecution() && $area > 0) {
             foreach ($this->executionStages($project) as $stage) {
                 $days = max((int) $stage['min_days'], (int) ceil($stage['days_per_100m2'] * $area / 100));
                 $end = $cursor->addDays($days);
@@ -80,7 +86,8 @@ class InitialScheduleService
             'design_end' => $designEnd,
             'execution_end' => $executionEnd,
             'rows' => $rows,
-            'needs_area' => $scope->includesExecution() && $area <= 0,
+            'execution_detailed' => $detailed !== [],
+            'needs_area' => $scope->includesExecution() && $area <= 0 && $detailed === [],
             'needs_design_stages' => $scope->includesDesign() && $chain->isEmpty(),
         ];
     }

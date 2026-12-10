@@ -29,6 +29,7 @@ class WorkItem extends Model
         'project_types',
         'unit',
         'labor_rate',
+        'daily_output',
         'sub_phase_template_id',
         'description',
         'is_active',
@@ -40,6 +41,7 @@ class WorkItem extends Model
         'project_types' => 'array',
         'unit' => MaterialUnit::class,
         'labor_rate' => 'decimal:2',
+        'daily_output' => 'decimal:2',
         'is_active' => 'boolean',
     ];
 
