@@ -100,6 +100,16 @@ class Project extends Model
         return $this->hasManyThrough(ProjectSubPhase::class, ProjectPhase::class);
     }
 
+    public function estimates()
+    {
+        return $this->hasMany(Estimate::class)->orderByDesc('version');
+    }
+
+    public function approvedEstimate()
+    {
+        return $this->belongsTo(Estimate::class, 'approved_estimate_id');
+    }
+
     public function items()
     {
         return $this->hasMany(ProjectItem::class)->orderBy('sort_order')->orderBy('id');

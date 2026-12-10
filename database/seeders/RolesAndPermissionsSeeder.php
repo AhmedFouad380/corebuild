@@ -61,6 +61,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_craftsmen', 'manage_craftsmen',
                 'view_work_items', 'manage_work_items',
                 'view_project_items', 'manage_project_items',
+                'view_estimates', 'create_estimates', 'approve_estimates', 'override_estimate_risk',
             ],
             // مهندس موقع
             'supervisor' => [
@@ -85,6 +86,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_expenses',
                 'view_payments',
                 'view_contracts',
+                'view_estimates',
             ],
         ];
     }
@@ -103,6 +105,10 @@ class RolesAndPermissionsSeeder extends Seeder
                 'clone_templates' => 'استنساخ شجرة قوالب المراحل للمشروع',
                 'view_project_items' => 'استعراض بنود المشروع (المقايسة) والخامات المطلوبة لها',
                 'manage_project_items' => 'إضافة وتعديل بنود المشروع وكمياتها وخاماتها',
+                'view_estimates' => 'استعراض المقايسات المعتمدة ونسخها',
+                'create_estimates' => 'إصدار نسخة مقايسة مقفولة بالمخاطرة والأتعاب',
+                'approve_estimates' => 'إرسال المقايسة للعميل وتسجيل قراره نيابة عنه',
+                'override_estimate_risk' => 'تعديل نسبة المخاطرة المقترحة لبنود المقايسة',
             ],
             'المراحل والبنود التنفيذية' => [
                 'view_phases' => 'استعراض المراحل والمهام التنفيذية',
