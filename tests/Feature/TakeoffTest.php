@@ -229,6 +229,26 @@ class TakeoffTest extends TestCase
         $this->assertTrue(TakeoffSpacesRelationManager::canViewForRecord($this->project, ViewProject::class));
     }
 
+    public function test_general_lines_without_dimensions_render_and_count(): void
+    {
+        $general = $this->project->takeoffSpaces()->create(['name' => 'بنود عامة', 'type' => TakeoffSpaceType::General]);
+        $general->items()->create(['work_item_id' => $this->points->id, 'basis' => TakeoffBasis::Fixed, 'quantity' => 3]);
+        $general->items()->create(['work_item_id' => $this->paint->id, 'basis' => TakeoffBasis::WallArea]);
+
+        Livewire::test(TakeoffSpacesRelationManager::class, ['ownerRecord' => $this->project, 'pageClass' => ViewProject::class])
+            ->assertCanSeeTableRecords([$general])
+            ->mountTableAction('edit', $general)
+            ->assertHasNoTableActionErrors();
+
+        Livewire::test(TakeoffSpacesRelationManager::class, ['ownerRecord' => $this->project, 'pageClass' => ViewProject::class])
+            ->mountTableAction('quantities')
+            ->assertSee('نقطة كهرباء');
+
+        $rows = app(TakeoffService::class)->compute($this->project);
+        $this->assertSame(3.0, $rows[$this->points->id]['quantity']);
+        $this->assertFalse($rows->has($this->paint->id));
+    }
+
     public function test_guards_reject_bad_input(): void
     {
         $other = $this->makeProject();
