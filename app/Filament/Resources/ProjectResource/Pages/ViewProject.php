@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProjectResource\Pages;
 
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectPhasesCardsWidget;
+use App\Services\InitialScheduleService;
 use Filament\Actions;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Contracts\Support\Htmlable;
@@ -15,6 +16,17 @@ class ViewProject extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('initial_schedule')
+                ->label('الجدول المبدئي')
+                ->icon('heroicon-o-calendar-days')
+                ->color('gray')
+                ->modalHeading('الجدول الزمني المبدئي')
+                ->modalWidth('7xl')
+                ->modalSubmitAction(false)
+                ->modalCancelActionLabel('إغلاق')
+                ->modalContent(fn () => view('filament.resources.projects.initial-schedule', [
+                    'schedule' => app(InitialScheduleService::class)->build($this->record),
+                ])),
             Actions\Action::make('print_estimate')
                 ->label('طباعة المقايسة المعتمدة')
                 ->icon('heroicon-o-printer')

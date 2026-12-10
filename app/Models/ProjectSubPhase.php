@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Exceptions\BusinessRuleException;
 use App\Traits\LogsProjectActivity;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -42,6 +44,81 @@ class ProjectSubPhase extends Model
         'submitted_at' => 'datetime',
         'approved_at' => 'datetime',
     ];
+
+    /** Statuses that mean work on the stage has begun. */
+    public const STARTED_STATUSES = ['in_progress', 'submitted', 'approved'];
+
+    protected static function booted(): void
+    {
+        // In a sequential phase (design stages), a stage cannot start, be submitted or be
+        // approved while an earlier stage is still unapproved.
+        static::updating(function (ProjectSubPhase $subPhase) {
+            if (! $subPhase->isDirty('status') || ! in_array($subPhase->status, self::STARTED_STATUSES, true)) {
+                return;
+            }
+
+            if ($blocker = $subPhase->blockingStage()) {
+                throw BusinessRuleException::locked(
+                    "المرحلة [{$subPhase->name}] مقفولة: لازم [{$blocker->name}] تتعتمد الأول."
+                );
+            }
+        });
+    }
+
+    /**
+     * The sub-phases of a project's sequential phases, in the order they must be done:
+     * by phase order, then by sub-phase order.
+     *
+     * @return Collection<int, ProjectSubPhase>
+     */
+    public static function sequentialChain(int $projectId): Collection
+    {
+        return static::query()
+            ->select('project_sub_phases.*')
+            ->join('project_phases', 'project_phases.id', '=', 'project_sub_phases.project_phase_id')
+            ->where('project_phases.project_id', $projectId)
+            ->where('project_phases.is_sequential', true)
+            ->whereNull('project_phases.deleted_at')
+            ->orderBy('project_phases.order_index')
+            ->orderBy('project_phases.id')
+            ->orderBy('project_sub_phases.order_index')
+            ->orderBy('project_sub_phases.id')
+            ->get();
+    }
+
+    /**
+     * Locked stages of a project, keyed by sub-phase id, with the earliest unapproved stage
+     * that holds each one back. One query for a whole table.
+     *
+     * @return array<int, ProjectSubPhase>
+     */
+    public static function locksFor(int $projectId): array
+    {
+        $locks = [];
+        $blocker = null;
+
+        foreach (static::sequentialChain($projectId) as $stage) {
+            if ($blocker !== null) {
+                $locks[$stage->id] = $blocker;
+            } elseif ($stage->status !== 'approved') {
+                $blocker = $stage;
+            }
+        }
+
+        return $locks;
+    }
+
+    /** The earliest unapproved stage before this one in its project's chain, if any. */
+    public function blockingStage(): ?self
+    {
+        $phase = $this->phase;
+
+        if (! $phase?->is_sequential) {
+            return null;
+        }
+
+        return static::locksFor($phase->project_id)[$this->id] ?? null;
+    }
 
     /**
      * Sub-phases a user may see inside a project. Users with view_all_subphases see every

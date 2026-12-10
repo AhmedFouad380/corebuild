@@ -14,6 +14,7 @@ use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManage
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectItemsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\SubPhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\TakeoffSpacesRelationManager;
+use App\Enums\ServiceScope;
 use App\Models\Contract;
 use App\Models\Project;
 use App\Models\ProjectTemplate;
@@ -81,6 +82,27 @@ class ProjectResource extends Resource
                             ])
                             ->default('finishing')
                             ->required(),
+                        Forms\Components\Select::make('service_scope')
+                            ->label('نطاق الخدمة')
+                            ->options(ServiceScope::class)
+                            ->default(ServiceScope::Execution->value)
+                            ->required()
+                            ->live()
+                            ->afterStateUpdated(function ($state, Forms\Get $get, Forms\Set $set) {
+                                // Suggest the template made for this scope, unless one is already picked.
+                                if (blank($get('project_template_id')) && filled($state)) {
+                                    $set('project_template_id', ProjectTemplate::query()
+                                        ->where('is_active', true)
+                                        ->where('service_scope', $state instanceof ServiceScope ? $state->value : $state)
+                                        ->value('id'));
+                                }
+                            }),
+                        Forms\Components\TextInput::make('area_m2')
+                            ->label('المساحة التقريبية')
+                            ->numeric()
+                            ->minValue(0)
+                            ->suffix('م²')
+                            ->helperText('من المعاينة. بتتحسب منها مدة التنفيذ في الجدول المبدئي'),
                         Forms\Components\Select::make('project_template_id')
                             ->label('قالب شجرة المراحل')
                             ->relationship('template', 'name')
@@ -230,6 +252,9 @@ class ProjectResource extends Resource
                         'renovation' => 'ترميم وتجديد',
                         'commercial' => 'تجاري وإداري',
                     ]),
+                Tables\Filters\SelectFilter::make('service_scope')
+                    ->label('نطاق الخدمة')
+                    ->options(ServiceScope::class),
                 Tables\Filters\SelectFilter::make('project_manager_id')
                     ->label('مدير المشروع / المشرف')
                     ->relationship('projectManager', 'name')
@@ -314,6 +339,14 @@ class ProjectResource extends Resource
                             ->label('نوع المشروع')
                             ->badge()
                             ->formatStateUsing(fn (?string $state) => \App\Enums\ProjectType::tryFrom((string) $state)?->getLabel() ?? $state),
+                        Infolists\Components\TextEntry::make('service_scope')
+                            ->label('نطاق الخدمة')
+                            ->badge()
+                            ->color(fn (?ServiceScope $state) => $state?->getColor() ?? 'gray'),
+                        Infolists\Components\TextEntry::make('area_m2')
+                            ->label('المساحة التقريبية')
+                            ->suffix(' م²')
+                            ->placeholder('—'),
                         Infolists\Components\TextEntry::make('status')
                             ->label('الحالة')
                             ->badge()

@@ -38,6 +38,11 @@ class PhasesRelationManager extends RelationManager
                         Forms\Components\Textarea::make('description')
                             ->label('وصف المرحلة')
                             ->columnSpanFull(),
+                        Forms\Components\Toggle::make('is_sequential')
+                            ->label('مراحل متسلسلة (كل بند مقفول لحد ما اللي قبله يتعتمد)')
+                            ->helperText('للتصميم: المعاينة ثم الـ 2D ثم الـ 3D... ومش للتنفيذ اللي بنوده بتشتغل مع بعض')
+                            ->default(false)
+                            ->columnSpanFull(),
                     ])->columns(3),
 
                 Forms\Components\Section::make('المراحل الداخلية وبنك أسئلة الفحص والمرفقات')
@@ -46,7 +51,7 @@ class PhasesRelationManager extends RelationManager
                             ->relationship('subPhases')
                             ->label('المراحل الداخلية (Sub-Phases)')
                             ->schema([
-                                Forms\Components\Grid::make(3)
+                                Forms\Components\Grid::make(4)
                                     ->schema([
                                         Forms\Components\TextInput::make('name')
                                             ->label('اسم البند / المرحلة الداخلية')
@@ -56,6 +61,13 @@ class PhasesRelationManager extends RelationManager
                                             ->numeric()
                                             ->suffix('%')
                                             ->default(50.00)
+                                            ->required(),
+                                        Forms\Components\TextInput::make('duration_days')
+                                            ->label('المدة الافتراضية')
+                                            ->numeric()
+                                            ->minValue(1)
+                                            ->suffix('يوم')
+                                            ->default(3)
                                             ->required(),
                                         Forms\Components\Select::make('action_type')
                                             ->label('نوع الإجراء المطلوب')
@@ -144,6 +156,9 @@ class PhasesRelationManager extends RelationManager
                     ->suffix('%')
                     ->badge()
                     ->color('warning'),
+                Tables\Columns\IconColumn::make('is_sequential')
+                    ->label('متسلسلة')
+                    ->boolean(),
                 Tables\Columns\TextColumn::make('subPhases_count')
                     ->label('عدد المراحل الداخلية')
                     ->counts('subPhases')

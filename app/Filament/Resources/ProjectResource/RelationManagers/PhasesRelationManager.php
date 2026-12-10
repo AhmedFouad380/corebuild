@@ -63,6 +63,11 @@ class PhasesRelationManager extends RelationManager
                             ->label('الترتيب')
                             ->numeric()
                             ->default(1),
+                        Forms\Components\Toggle::make('is_sequential')
+                            ->label('مراحل متسلسلة (كل بند مقفول لحد ما اللي قبله يتعتمد)')
+                            ->helperText('للتصميم: المعاينة ثم الـ 2D ثم الـ 3D... ومش للتنفيذ اللي بنوده بتشتغل مع بعض')
+                            ->default(false)
+                            ->columnSpanFull(),
                     ])->columns(3),
 
                 Forms\Components\Section::make('المراحل الداخلية وبنك أسئلة الفحص المخصصة للمشروع')
@@ -240,6 +245,7 @@ class PhasesRelationManager extends RelationManager
                     ->modalDescription('استعرض بنود المرحلة وسجل الإجابات والمرفقات أو اعتمد الإنجاز لحساب النسبة فوراً.')
                     ->form(function (ProjectPhase $record) {
                         $subPhases = $record->subPhases()->visibleTo(auth()->user())->with(['questions', 'assignedUser'])->get();
+                        $locks = ProjectSubPhase::locksFor($record->project_id);
                         $formComponents = [];
 
                         foreach ($subPhases as $subPhase) {
@@ -306,6 +312,8 @@ class PhasesRelationManager extends RelationManager
                             $subComponents[] = Forms\Components\Toggle::make("approve_{$subPhase->id}")
                                 ->label("اعتماد هذا البند فوراً واحتسابه في نسبة إنجاز المشروع")
                                 ->default($subPhase->status === 'approved')
+                                ->disabled(isset($locks[$subPhase->id]))
+                                ->helperText(isset($locks[$subPhase->id]) ? "🔒 مقفولة لحد ما [{$locks[$subPhase->id]->name}] تتعتمد" : null)
                                 ->visible(fn (): bool => (bool) auth()->user()?->can('approve_subphases'));
 
                             $formComponents[] = Forms\Components\Section::make("{$subPhase->name} ({$subPhase->weight}%)")
@@ -318,8 +326,14 @@ class PhasesRelationManager extends RelationManager
                     ->action(function (ProjectPhase $record, array $data) {
                         DB::transaction(function () use ($record, $data) {
                             $subPhases = $record->subPhases()->visibleTo(auth()->user())->with('questions')->get();
+                            $locks = ProjectSubPhase::locksFor($record->project_id);
 
                             foreach ($subPhases as $subPhase) {
+                                // A locked design stage takes no submission until the stage before it is approved.
+                                if (isset($locks[$subPhase->id])) {
+                                    continue;
+                                }
+
                                 $isApproved = !empty($data["approve_{$subPhase->id}"])
                                     && auth()->user()?->can('approve_subphases');
                                 $notes = $data["notes_{$subPhase->id}"] ?? null;

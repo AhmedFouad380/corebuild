@@ -11,6 +11,7 @@ class SubPhaseTemplate extends Model
         'name',
         'description',
         'default_weight',
+        'duration_days',
         'action_type',
         'order_index',
     ];
@@ -18,6 +19,7 @@ class SubPhaseTemplate extends Model
     protected $casts = [
         'default_weight' => 'decimal:2',
         'order_index' => 'integer',
+        'duration_days' => 'integer',
     ];
 
     public function phaseTemplate()

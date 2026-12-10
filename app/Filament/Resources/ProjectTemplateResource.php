@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\ProjectTemplateResource\Pages;
 use App\Filament\Resources\ProjectTemplateResource\RelationManagers\PhasesRelationManager;
+use App\Enums\ServiceScope;
 use App\Models\ProjectTemplate;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -35,6 +36,11 @@ class ProjectTemplateResource extends Resource
                         Forms\Components\Toggle::make('is_active')
                             ->label('نشط ومتاح للاستخدام')
                             ->default(true),
+                        Forms\Components\Select::make('service_scope')
+                            ->label('نطاق الخدمة')
+                            ->options(ServiceScope::class)
+                            ->placeholder('أي نطاق')
+                            ->helperText('بيتقترح تلقائياً للمشروع الجديد اللي نطاقه كده'),
                         Forms\Components\Textarea::make('description')
                             ->label('وصف القالب ومجالات تطبيقه')
                             ->columnSpanFull(),
@@ -51,6 +57,10 @@ class ProjectTemplateResource extends Resource
                     ->searchable()
                     ->sortable()
                     ->weight('bold'),
+                Tables\Columns\TextColumn::make('service_scope')
+                    ->label('نطاق الخدمة')
+                    ->badge()
+                    ->placeholder('أي نطاق'),
                 Tables\Columns\TextColumn::make('phases_count')
                     ->label('عدد المراحل الرئيسية')
                     ->counts('phases')

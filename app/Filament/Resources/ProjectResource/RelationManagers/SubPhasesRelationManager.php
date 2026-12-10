@@ -21,6 +21,17 @@ class SubPhasesRelationManager extends RelationManager
     protected static ?string $modelLabel = 'بند تنفيذي';
     protected static ?string $pluralModelLabel = 'البنود التنفيذية الفردية';
 
+    /** @var array<int, ProjectSubPhase>|null Locked stages of this project (ProjectSubPhase::locksFor). */
+    protected ?array $stageLocks = null;
+
+    /** The stage holding this one back, when it sits in a sequential phase. */
+    protected function stageLock(ProjectSubPhase $record): ?ProjectSubPhase
+    {
+        $this->stageLocks ??= ProjectSubPhase::locksFor($this->getOwnerRecord()->id);
+
+        return $this->stageLocks[$record->id] ?? null;
+    }
+
     public function form(Form $form): Form
     {
         return $form
@@ -96,13 +107,14 @@ class SubPhasesRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('status')
                     ->label('حالة البند')
                     ->badge()
-                    ->formatStateUsing(fn ($state) => match ($state) {
+                    ->formatStateUsing(fn ($state, ProjectSubPhase $record) => $state === 'pending' && $this->stageLock($record) ? '🔒 مقفولة' : match ($state) {
                         'approved' => '✅ معتمد (100%)',
                         'submitted' => '⏳ تم الرفع',
                         'rejected' => '❌ مرفوض',
                         'in_progress' => '🔨 جاري العمل',
                         default => '⚪ لم يبدأ',
                     })
+                    ->description(fn (ProjectSubPhase $record) => ($blocker = $this->stageLock($record)) ? "مستنية اعتماد: {$blocker->name}" : null)
                     ->color(fn ($state) => match ($state) {
                         'approved' => 'success',
                         'submitted' => 'warning',
@@ -173,10 +185,13 @@ class SubPhasesRelationManager extends RelationManager
                             ->success()
                             ->send();
                     })
-                    ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['pending', 'rejected'])),
+                    ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['pending', 'rejected']) && ! $this->stageLock($record))
+                    ->after(fn () => $this->stageLocks = null),
 
                 // 1. تسجيل إنجاز هذا البند تحديداً ورفع الصور
                 Tables\Actions\Action::make('submit_single_work')
+                    ->visible(fn (ProjectSubPhase $record) => ! $this->stageLock($record))
+                    ->after(fn () => $this->stageLocks = null)
                     ->authorize(fn (): bool => (bool) auth()->user()?->can('submit_subphases'))
                     ->label('تسجيل إنجاز البند')
                     ->icon('heroicon-m-clipboard-document-check')
@@ -347,7 +362,8 @@ class SubPhasesRelationManager extends RelationManager
                             ->success()
                             ->send();
                     })
-                    ->visible(fn (ProjectSubPhase $record) => $record->status !== 'approved'),
+                    ->visible(fn (ProjectSubPhase $record) => $record->status !== 'approved' && ! $this->stageLock($record))
+                    ->after(fn () => $this->stageLocks = null),
 
                 // 3. زر رفض البند
                 Tables\Actions\Action::make('reject_single')
@@ -368,7 +384,8 @@ class SubPhasesRelationManager extends RelationManager
                             ->danger()
                             ->send();
                     })
-                    ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['submitted', 'approved'])),
+                    ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['submitted', 'approved']))
+                    ->after(fn () => $this->stageLocks = null),
 
                 // 4. عرض إجابات وصور الفحص السابقة
                 Tables\Actions\Action::make('view_submissions')
@@ -423,10 +440,16 @@ class SubPhasesRelationManager extends RelationManager
                         ->icon('heroicon-m-check-badge')
                         ->color('success')
                         ->action(function ($records) {
-                            foreach ($records as $record) {
-                                $record->markAsApproved(auth()->id() ?? 1);
-                            }
-                        }),
+                            // In stage order, so selecting a stage with the ones before it works.
+                            $ordered = $records->load('phase')->sortBy(fn (ProjectSubPhase $r) => [$r->phase?->order_index, $r->project_phase_id, $r->order_index, $r->id]);
+
+                            DB::transaction(function () use ($ordered) {
+                                foreach ($ordered as $record) {
+                                    $record->markAsApproved(auth()->id() ?? 1);
+                                }
+                            });
+                        })
+                    ->after(fn () => $this->stageLocks = null),
                 ]),
             ]);
     }

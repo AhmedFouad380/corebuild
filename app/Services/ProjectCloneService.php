@@ -28,6 +28,7 @@ class ProjectCloneService
                     'weight' => $phaseTemplate->default_weight,
                     'progress_percentage' => 0.00,
                     'order_index' => $phaseTemplate->order_index,
+                    'is_sequential' => (bool) $phaseTemplate->is_sequential,
                     'status' => 'pending',
                 ]);
 

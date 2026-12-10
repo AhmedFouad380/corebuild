@@ -61,6 +61,7 @@ class DatabaseSeeder extends Seeder
 
         // Treasuries must exist before payments and expenses so they are posted.
         $this->call(TreasuriesSeeder::class);
+        $this->call(DesignProjectTemplateSeeder::class);
 
         // 3. Create Expense Categories & Types
         $typeMaterials = \App\Models\ExpenseType::create(['name' => 'خامات ومواد توريد', 'code' => 'MAT']);

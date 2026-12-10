@@ -19,12 +19,14 @@ class ProjectPhase extends Model
         'weight',
         'progress_percentage',
         'order_index',
+        'is_sequential',
         'start_date',
         'end_date',
         'status',
     ];
 
     protected $casts = [
+        'is_sequential' => 'boolean',
         'weight' => 'decimal:2',
         'progress_percentage' => 'decimal:2',
         'order_index' => 'integer',

@@ -38,6 +38,9 @@ class ProjectActivityLogger
             'rejection_reason' => 'سبب الرفض',
             'notes' => 'الملاحظات',
             'assigned_to' => 'الموظف المكلف',
+            'service_scope' => 'نطاق الخدمة',
+            'area_m2' => 'المساحة التقريبية (م²)',
+            'is_sequential' => 'مراحل متسلسلة',
             'project_manager_id' => 'مدير المشروع',
             'contract_id' => 'العقد',
             'client_id' => 'العميل',
@@ -71,6 +74,15 @@ class ProjectActivityLogger
             return json_encode($value, JSON_UNESCAPED_UNICODE);
         }
 
+        // Enum casts (getOriginal returns the enum, getDirty the raw value).
+        if ($value instanceof \BackedEnum) {
+            $value = $value->value;
+        }
+
+        if ($enum = self::enumFor($field, $value)) {
+            return $enum->getLabel();
+        }
+
         return match ($value) {
             'planned' => 'مخطط',
             'in_progress' => 'قيد التنفيذ',
@@ -90,6 +102,14 @@ class ProjectActivityLogger
             'renovation' => 'ترميم وتجديد',
             'commercial' => 'تجاري وإداري',
             default => (string) $value,
+        };
+    }
+
+    private static function enumFor(string $field, mixed $value): ?\Filament\Support\Contracts\HasLabel
+    {
+        return match ($field) {
+            'service_scope' => \App\Enums\ServiceScope::tryFrom((string) $value),
+            default => null,
         };
     }
 

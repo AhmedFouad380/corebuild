@@ -19,6 +19,8 @@ class Project extends Model
         'project_code',
         'name',
         'project_type',
+        'service_scope',
+        'area_m2',
         'management_fee_percentage',
         'total_expenses_amount',
         'total_management_fees',
@@ -52,6 +54,8 @@ class Project extends Model
         'budget_total' => 'decimal:2',
         'contingency_total' => 'decimal:2',
         'budget_locked_at' => 'datetime',
+        'service_scope' => \App\Enums\ServiceScope::class,
+        'area_m2' => 'decimal:2',
     ];
 
     /**

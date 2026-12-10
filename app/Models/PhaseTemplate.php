@@ -12,11 +12,13 @@ class PhaseTemplate extends Model
         'description',
         'default_weight',
         'order_index',
+        'is_sequential',
     ];
 
     protected $casts = [
         'default_weight' => 'decimal:2',
         'order_index' => 'integer',
+        'is_sequential' => 'boolean',
     ];
 
     public function template()

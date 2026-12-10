@@ -9,11 +9,13 @@ class ProjectTemplate extends Model
     protected $fillable = [
         'name',
         'description',
+        'service_scope',
         'is_active',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'service_scope' => \App\Enums\ServiceScope::class,
     ];
 
     public function phases()
