@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\ProjectResource\Pages;
 use App\Filament\Resources\ProjectResource\RelationManagers\ActivityLogsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ClientPaymentsRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\CraftsmanAssignmentsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectItemsRelationManager;
@@ -15,6 +16,7 @@ use App\Models\ProjectTemplate;
 use App\Services\ProjectCloneService;
 use Filament\Forms;
 use Filament\Forms\Form;
+use Filament\Infolists;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -172,11 +174,32 @@ class ProjectResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query) => $query
+                ->with([
+                    'client:id,name',
+                    'contract:id,pricing_model',
+                    'projectManager:id,name',
+                    'phases.supervisor:id,name',
+                    'phases.subPhases:id,project_phase_id,status,expected_end_date',
+                    'approvedEstimate:id,version,cost_total,risk_total',
+                ])
+                ->withCount([
+                    'items',
+                    'craftsmanAssignments as active_craftsmen_count' => fn (Builder $query) => $query->where('status', 'active'),
+                ]))
             ->contentGrid([
                 'default' => 1,
-                'md' => 2,
-                'xl' => 2,
+                'lg' => 2,
+                '2xl' => 3,
             ])
+            ->paginated([12, 24, 48, 'all'])
+            ->defaultPaginationPageOption(12)
+            ->defaultSort('created_at', 'desc')
+            // The cards link to the project themselves; a row link would wrap them in another <a>.
+            ->recordUrl(null)
+            // Search box over name / code / client / address (see ListProjects::applySearchToTableQuery).
+            ->searchable()
+            ->searchPlaceholder('ابحث بالاسم أو الكود أو العميل أو العنوان')
             ->columns([
                 Tables\Columns\Layout\View::make('filament.resources.projects.project-card'),
             ])
@@ -263,19 +286,65 @@ class ProjectResource extends Resource
             ]);
     }
 
-    public static function infolist(Forms\Form|\Filament\Infolists\Infolist $infolist): \Filament\Infolists\Infolist
+    public static function infolist(Forms\Form|Infolists\Infolist $infolist): Infolists\Infolist
     {
+        $canSeeMoney = fn (): bool => (bool) auth()->user()?->canSeeProjectFinancials();
+
+        // The summary header (ProjectPhasesCardsWidget) shows the headline numbers; this is the detail.
         return $infolist
             ->schema([
-                \Filament\Infolists\Components\Section::make('البيانات التعاقدية والمالية للمشروع')
+                Infolists\Components\Section::make('بيانات المشروع والعقد')
+                    ->icon('heroicon-o-document-text')
                     ->schema([
-                        \Filament\Infolists\Components\TextEntry::make('contract.title')
-                            ->label('العقد المرتبط')
-                            ->weight('bold'),
-                        \Filament\Infolists\Components\TextEntry::make('client.name')
+                        Infolists\Components\TextEntry::make('contract.title')
+                            ->label('العقد')
+                            ->weight('bold')
+                            ->placeholder('—'),
+                        Infolists\Components\TextEntry::make('client.name')
                             ->label('العميل')
                             ->weight('bold'),
-                        \Filament\Infolists\Components\TextEntry::make('contract.pricing_model')
+                        Infolists\Components\TextEntry::make('projectManager.name')
+                            ->label('مدير المشروع')
+                            ->placeholder('غير محدد'),
+                        Infolists\Components\TextEntry::make('project_type')
+                            ->label('نوع المشروع')
+                            ->badge()
+                            ->formatStateUsing(fn (?string $state) => \App\Enums\ProjectType::tryFrom((string) $state)?->getLabel() ?? $state),
+                        Infolists\Components\TextEntry::make('status')
+                            ->label('الحالة')
+                            ->badge()
+                            ->formatStateUsing(fn (?string $state) => static::statusOptions()[$state] ?? $state)
+                            ->color(fn (?string $state) => match ($state) {
+                                'in_progress' => 'info',
+                                'completed' => 'success',
+                                'on_hold' => 'warning',
+                                'cancelled' => 'danger',
+                                default => 'gray',
+                            }),
+                        Infolists\Components\TextEntry::make('start_date')
+                            ->label('تاريخ البدء')
+                            ->date('d/m/Y')
+                            ->placeholder('—'),
+                        Infolists\Components\TextEntry::make('expected_end_date')
+                            ->label('التسليم المتوقع')
+                            ->date('d/m/Y')
+                            ->placeholder('—'),
+                        Infolists\Components\TextEntry::make('actual_end_date')
+                            ->label('التسليم الفعلي')
+                            ->date('d/m/Y')
+                            ->placeholder('—'),
+                        Infolists\Components\TextEntry::make('notes')
+                            ->label('ملاحظات')
+                            ->columnSpanFull()
+                            ->visible(fn (Project $record) => filled($record->notes)),
+                    ])
+                    ->columns(4)
+                    ->collapsible(),
+
+                Infolists\Components\Section::make('الحسابات')
+                    ->icon('heroicon-o-banknotes')
+                    ->schema([
+                        Infolists\Components\TextEntry::make('contract.pricing_model')
                             ->label('نوع التسعير')
                             ->badge()
                             ->formatStateUsing(fn ($state) => match ($state) {
@@ -284,55 +353,69 @@ class ProjectResource extends Resource
                                 default => 'هجين',
                             })
                             ->color('warning'),
-                        \Filament\Infolists\Components\TextEntry::make('management_fee_percentage')
-                            ->visible(fn (): bool => (bool) auth()->user()?->canSeeProjectFinancials())
+                        Infolists\Components\TextEntry::make('management_fee_percentage')
                             ->label('نسبة أتعاب الإشراف')
                             ->suffix('%')
                             ->weight('bold'),
-                        \Filament\Infolists\Components\TextEntry::make('total_expenses_amount')
-                            ->visible(fn (): bool => (bool) auth()->user()?->canSeeProjectFinancials())
+                        Infolists\Components\TextEntry::make('total_expenses_amount')
                             ->label('إجمالي المصروفات بالفواتير')
                             ->money('EGP'),
-                        \Filament\Infolists\Components\TextEntry::make('total_management_fees')
-                            ->visible(fn (): bool => (bool) auth()->user()?->canSeeProjectFinancials())
+                        Infolists\Components\TextEntry::make('total_management_fees')
                             ->label('أتعاب الإشراف المستحقة')
                             ->money('EGP')
                             ->color('warning'),
-                        \Filament\Infolists\Components\TextEntry::make('total_paid_by_client')
-                            ->visible(fn (): bool => (bool) auth()->user()?->canSeeProjectFinancials())
+                        Infolists\Components\TextEntry::make('total_paid_by_client')
                             ->label('إجمالي العهدة المسددة')
                             ->money('EGP')
                             ->color('success'),
-                        \Filament\Infolists\Components\TextEntry::make('client_balance')
-                            ->visible(fn (): bool => (bool) auth()->user()?->canSeeProjectFinancials())
+                        Infolists\Components\TextEntry::make('client_balance')
                             ->label('رصيد العهدة المتبقي')
                             ->money('EGP')
                             ->badge()
                             ->color(fn ($state) => $state >= 0 ? 'success' : 'danger'),
-                    ])->columns(4),
+                        Infolists\Components\TextEntry::make('approvedEstimate.cost_total')
+                            ->label('التكلفة في المقايسة المعتمدة')
+                            ->money('EGP')
+                            ->placeholder('مفيش مقايسة معتمدة'),
+                        Infolists\Components\TextEntry::make('approvedEstimate.risk_total')
+                            ->label('احتياطي المخاطرة')
+                            ->money('EGP')
+                            ->placeholder('—'),
+                    ])
+                    ->columns(4)
+                    ->collapsible()
+                    ->collapsed()
+                    ->visible($canSeeMoney),
 
-                \Filament\Infolists\Components\Section::make('📍 موقع المشروع الجغرافي')
+                Infolists\Components\Section::make('موقع المشروع')
+                    ->icon('heroicon-o-map-pin')
                     ->schema([
-                        \Filament\Infolists\Components\TextEntry::make('location_address')
-                            ->label('العنوان المكتوب')
+                        Infolists\Components\TextEntry::make('location_address')
+                            ->label('العنوان')
                             ->default('لم يحدد بالتفصيل')
                             ->columnSpan(2),
-                        \Filament\Infolists\Components\TextEntry::make('latitude')
-                            ->label('خط العرض (Lat)')
+                        Infolists\Components\TextEntry::make('latitude')
+                            ->label('خط العرض')
                             ->default('—'),
-                        \Filament\Infolists\Components\TextEntry::make('longitude')
-                            ->label('خط الطول (Lng)')
+                        Infolists\Components\TextEntry::make('longitude')
+                            ->label('خط الطول')
                             ->default('—'),
-                        \Filament\Infolists\Components\Actions::make([
-                            \Filament\Infolists\Components\Actions\Action::make('open_google_maps')
-                                ->label('🗺️ فتح الموقع المباشر في خرائط Google')
-                                ->icon('heroicon-m-map-pin')
-                                ->color('info')
-                                ->url(fn (Project $record) => ($record->latitude && $record->longitude) ? "https://www.google.com/maps?q={$record->latitude},{$record->longitude}" : null, shouldOpenInNewTab: true)
-                                ->visible(fn (Project $record) => filled($record->latitude) && filled($record->longitude)),
-                        ])->columnSpanFull(),
-                    ])->columns(4)->collapsible(),
+                    ])
+                    ->columns(4)
+                    ->collapsible()
+                    ->collapsed(),
             ]);
+    }
+
+    public static function statusOptions(): array
+    {
+        return [
+            'planned' => 'مخطط / لم يبدأ',
+            'in_progress' => 'قيد التنفيذ',
+            'on_hold' => 'معلق / متوقف مؤقتاً',
+            'completed' => 'مكتمل ومسلم',
+            'cancelled' => 'ملغي',
+        ];
     }
 
     // Supervisors and workers only see their own projects (Project::scopeVisibleTo).
@@ -345,6 +428,7 @@ class ProjectResource extends Resource
     {
         return [
             ProjectItemsRelationManager::class,
+            CraftsmanAssignmentsRelationManager::class,
             SubPhasesRelationManager::class,
             PhasesRelationManager::class,
             ExpensesRelationManager::class,

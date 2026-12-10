@@ -90,6 +90,24 @@ class Project extends Model
         return $this->belongsTo(User::class, 'project_manager_id');
     }
 
+    /**
+     * Running projects that are late: past the delivery date, or with a sub-phase past its
+     * expected end (same rule as isScheduleDelayed()).
+     */
+    public function scopeDelayed(Builder $query): Builder
+    {
+        $today = today()->toDateString();
+
+        return $query
+            ->whereNotIn('status', ['completed', 'cancelled'])
+            ->where(function (Builder $query) use ($today) {
+                $query->whereDate('expected_end_date', '<', $today)
+                    ->orWhereHas('subPhases', fn (Builder $subPhases) => $subPhases
+                        ->whereIn('project_sub_phases.status', ['in_progress', 'submitted'])
+                        ->whereDate('project_sub_phases.expected_end_date', '<', $today));
+            });
+    }
+
     public function phases()
     {
         return $this->hasMany(ProjectPhase::class)->orderBy('order_index');
@@ -108,6 +126,11 @@ class Project extends Model
     public function approvedEstimate()
     {
         return $this->belongsTo(Estimate::class, 'approved_estimate_id');
+    }
+
+    public function craftsmanAssignments()
+    {
+        return $this->hasMany(CraftsmanAssignment::class)->orderBy('start_date')->orderBy('id');
     }
 
     public function items()
@@ -230,5 +253,37 @@ class Project extends Model
 
         return $this->delayed_sub_phases_count > 0;
     }
-}
 
+    /** Days left to the delivery date; negative when late, null without a date or once done. */
+    public function daysToDelivery(): ?int
+    {
+        if (! $this->expected_end_date || in_array($this->status, ['completed', 'cancelled'], true)) {
+            return null;
+        }
+
+        return (int) today()->diffInDays($this->expected_end_date, false);
+    }
+
+    /** Share of the planned period already used (0-100), to compare with the progress. */
+    public function timeElapsedPercent(): ?int
+    {
+        if (! $this->start_date || ! $this->expected_end_date || $this->expected_end_date->lte($this->start_date)) {
+            return null;
+        }
+
+        if ($this->status === 'completed') {
+            return 100;
+        }
+
+        $total = $this->start_date->diffInDays($this->expected_end_date);
+        $used = $this->start_date->diffInDays(today(), false);
+
+        return (int) max(0, min(100, round($used / $total * 100)));
+    }
+
+    /** The first phase that is not finished yet (phases must be loaded in order). */
+    public function currentPhase(): ?ProjectPhase
+    {
+        return $this->phases->first(fn (ProjectPhase $phase) => $phase->status !== 'completed' && (float) $phase->progress_percentage < 100);
+    }
+}

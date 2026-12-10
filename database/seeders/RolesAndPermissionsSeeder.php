@@ -62,6 +62,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_work_items', 'manage_work_items',
                 'view_project_items', 'manage_project_items',
                 'view_estimates', 'create_estimates', 'approve_estimates', 'override_estimate_risk',
+                'view_craftsman_assignments', 'manage_craftsman_assignments',
             ],
             // مهندس موقع
             'supervisor' => [
@@ -72,6 +73,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_audit_logs',
                 'view_materials', 'view_suppliers', 'view_craftsmen',
                 'view_work_items', 'view_project_items',
+                'view_craftsman_assignments',
             ],
             // فني تنفيذ
             'worker' => [
@@ -109,6 +111,8 @@ class RolesAndPermissionsSeeder extends Seeder
                 'create_estimates' => 'إصدار نسخة مقايسة مقفولة بالمخاطرة والأتعاب',
                 'approve_estimates' => 'إرسال المقايسة للعميل وتسجيل قراره نيابة عنه',
                 'override_estimate_risk' => 'تعديل نسبة المخاطرة المقترحة لبنود المقايسة',
+                'view_craftsman_assignments' => 'استعراض جدول الصنايعية على المراحل ومددهم',
+                'manage_craftsman_assignments' => 'ربط الصنايعية بمراحل المشروع وتحديد مددهم والمبالغ المتفق عليها',
             ],
             'المراحل والبنود التنفيذية' => [
                 'view_phases' => 'استعراض المراحل والمهام التنفيذية',

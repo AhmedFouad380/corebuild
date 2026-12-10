@@ -6,6 +6,7 @@ use App\Enums\CraftsmanRateType;
 use App\Enums\CraftsmanTrade;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -42,5 +43,10 @@ class Craftsman extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(CraftsmanAssignment::class)->orderByDesc('start_date');
     }
 }

@@ -6,6 +6,7 @@ use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectPhasesCardsWidget;
 use Filament\Actions;
 use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Contracts\Support\Htmlable;
 
 class ViewProject extends ViewRecord
 {
@@ -14,6 +15,18 @@ class ViewProject extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('print_estimate')
+                ->label('طباعة المقايسة المعتمدة')
+                ->icon('heroicon-o-printer')
+                ->color('gray')
+                ->url(fn () => route('estimates.print', $this->record->approved_estimate_id), shouldOpenInNewTab: true)
+                ->visible(fn () => $this->record->approved_estimate_id !== null && auth()->user()?->can('view_estimates')),
+            Actions\Action::make('open_map')
+                ->label('الخريطة')
+                ->icon('heroicon-o-map-pin')
+                ->color('gray')
+                ->url(fn () => "https://www.google.com/maps?q={$this->record->latitude},{$this->record->longitude}", shouldOpenInNewTab: true)
+                ->visible(fn () => filled($this->record->latitude) && filled($this->record->longitude)),
             Actions\EditAction::make()
                 ->label('تعديل بيانات المشروع')
                 ->icon('heroicon-m-pencil-square')
@@ -28,8 +41,14 @@ class ViewProject extends ViewRecord
         ];
     }
 
-    public function getTitle(): string
+    // The summary header below already shows the name, code and client.
+    public function getTitle(): string|Htmlable
     {
-        return "متابعة مراحل: {$this->record->name}";
+        return 'متابعة المشروع';
+    }
+
+    public function getBreadcrumb(): string
+    {
+        return $this->record->name;
     }
 }

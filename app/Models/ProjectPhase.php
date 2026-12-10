@@ -55,6 +55,11 @@ class ProjectPhase extends Model
             || $this->subPhases()->where('assigned_to', $user->id)->exists();
     }
 
+    public function craftsmanAssignments()
+    {
+        return $this->hasMany(CraftsmanAssignment::class, 'project_phase_id')->orderBy('start_date');
+    }
+
     public function project()
     {
         return $this->belongsTo(Project::class);

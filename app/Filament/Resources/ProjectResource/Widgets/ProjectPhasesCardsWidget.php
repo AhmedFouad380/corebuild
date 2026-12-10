@@ -19,13 +19,23 @@ class ProjectPhasesCardsWidget extends Widget
             $user = auth()->user();
 
             // Workers only see their own phases and sub-phases.
-            return $this->record->load([
+            $relations = [
                 'phases' => fn ($query) => $query->visibleTo($user),
                 'phases.subPhases' => fn ($query) => $query->visibleTo($user),
                 'phases.subPhases.questions',
                 'phases.supervisor',
                 'client',
-            ]);
+                'contract',
+                'projectManager',
+                'approvedEstimate',
+            ];
+
+            if ($user?->can('view_craftsman_assignments')) {
+                $relations['phases.craftsmanAssignments'] = fn ($query) => $query->with('craftsman');
+                $relations['craftsmanAssignments'] = fn ($query) => $query->with('craftsman');
+            }
+
+            return $this->record->load($relations);
         }
         return null;
     }

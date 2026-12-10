@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Enums\CraftsmanRateType;
 use App\Enums\CraftsmanTrade;
 use App\Filament\Resources\CraftsmanResource\Pages;
+use App\Filament\Resources\CraftsmanResource\RelationManagers;
 use App\Models\Craftsman;
 use App\Models\User;
 use Filament\Forms;
@@ -158,6 +159,13 @@ class CraftsmanResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()->withoutGlobalScopes([SoftDeletingScope::class]);
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            RelationManagers\AssignmentsRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

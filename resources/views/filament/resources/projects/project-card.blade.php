@@ -1,220 +1,210 @@
+{{--
+    Project card for the projects grid (ProjectResource::table). Relations are eager loaded
+    there: client, contract, projectManager, phases.supervisor, phases.subPhases, approvedEstimate,
+    plus items_count and active_craftsmen_count.
+--}}
 @php
     $item = is_callable($getRecord ?? null) ? $getRecord() : ($record ?? null);
     if ($item instanceof \Closure) {
         $item = $item();
     }
-
-    $pricingModel = $item?->contract?->pricing_model ?? 'cost_plus_percent';
-    $feePercent = $item?->management_fee_percentage ?? $item?->contract?->management_fee_percentage ?? 15;
-    $progress = (float) ($item?->progress_percentage ?? 0);
-    $type = $item?->project_type ?? 'finishing';
-
-    // Theme colors based on project type
-    $theme = match($type) {
-        'finishing' => [
-            'name' => 'تشطيب وديكور',
-            'gradient' => 'linear-gradient(135deg, #ec4899 0%, #f43f5e 100%)',
-            'bg_light' => 'rgba(244, 63, 94, 0.12)',
-            'border' => 'rgba(244, 63, 94, 0.3)',
-            'text' => '#fb7185',
-            'icon' => '🎨',
-        ],
-        'construction' => [
-            'name' => 'بناء وإنشاءات',
-            'gradient' => 'linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%)',
-            'bg_light' => 'rgba(59, 130, 246, 0.12)',
-            'border' => 'rgba(59, 130, 246, 0.3)',
-            'text' => '#60a5fa',
-            'icon' => '🏗️',
-        ],
-        'renovation' => [
-            'name' => 'ترميم وتجديد',
-            'gradient' => 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
-            'bg_light' => 'rgba(245, 158, 11, 0.12)',
-            'border' => 'rgba(245, 158, 11, 0.3)',
-            'text' => '#fbbf24',
-            'icon' => '🔨',
-        ],
-        default => [
-            'name' => 'تجاري وإداري',
-            'gradient' => 'linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%)',
-            'bg_light' => 'rgba(139, 92, 246, 0.12)',
-            'border' => 'rgba(139, 92, 246, 0.3)',
-            'text' => '#a78bfa',
-            'icon' => '🏢',
-        ]
-    };
 @endphp
 
-@if($item)
-<div style="background: rgba(30, 41, 59, 0.85); backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 24px; padding: 24px; position: relative; overflow: hidden; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: 0 12px 30px -5px rgba(0, 0, 0, 0.4); width: 100%;"
-     class="hover:border-amber-500/40 hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between h-full group text-slate-100">
+@if ($item)
+@php
+    $user = auth()->user();
+    $canSeeMoney = (bool) $user?->canSeeProjectFinancials();
+    $canSeeProgress = (bool) $user?->canSeeProjectProgress();
 
-    <!-- Top Glow Accent Line -->
-    <div style="position: absolute; top: 0; left: 0; right: 0; height: 4px; background: {{ $theme['gradient'] }}; box-shadow: 0 2px 8px {{ $theme['text'] }}55;"></div>
+    $progress = (float) ($item->progress_percentage ?? 0);
+    $elapsed = $item->timeElapsedPercent();
+    $daysLeft = $item->daysToDelivery();
+    $isDelayed = $item->isScheduleDelayed();
+    $delayedCount = $item->delayed_sub_phases_count;
+    $currentPhase = $item->currentPhase();
+    $phasesDone = $item->phases->filter(fn ($p) => $p->status === 'completed' || (float) $p->progress_percentage >= 100)->count();
 
-    <div>
-        <!-- Header: Icon & Badges -->
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;">
-            <!-- Icon Box -->
-            <div style="display: flex; align-items: center; gap: 14px;">
-                <div style="width: 52px; height: 52px; border-radius: 16px; background: {{ $theme['gradient'] }}; display: flex; align-items: center; justify-content: center; font-size: 24px; box-shadow: 0 8px 16px rgba(0,0,0,0.25); border: 1.5px solid rgba(255,255,255,0.15);">
-                    {{ $theme['icon'] }}
-                </div>
-                <div>
-                    <span style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: {{ $theme['text'] }}; background: {{ $theme['bg_light'] }}; border: 1px solid {{ $theme['border'] }}; padding: 3px 10px; border-radius: 6px; display: inline-block;">
-                        {{ $theme['name'] }}
-                    </span>
-                    <div style="font-size: 11px; color: #94a3b8; margin-top: 4px; font-weight: 600;">
-                        كود: <span style="font-weight: 800; color: #cbd5e1;">{{ $item->project_code }}</span>
-                    </div>
+    $theme = match ($item->project_type) {
+        'construction' => ['name' => 'بناء ومقاولات', 'color' => '#38bdf8', 'soft' => 'rgba(56,189,248,.12)', 'icon' => '🏗️'],
+        'renovation' => ['name' => 'ترميم وتجديد', 'color' => '#fbbf24', 'soft' => 'rgba(251,191,36,.12)', 'icon' => '🔨'],
+        'commercial' => ['name' => 'تجاري وإداري', 'color' => '#a78bfa', 'soft' => 'rgba(167,139,250,.12)', 'icon' => '🏢'],
+        default => ['name' => 'تشطيب وديكور', 'color' => '#fb7185', 'soft' => 'rgba(251,113,133,.12)', 'icon' => '🎨'],
+    };
+
+    $status = match (true) {
+        $item->status === 'cancelled' => ['ملغي', '#f87171', 'rgba(239,68,68,.15)'],
+        $item->status === 'completed' => ['مكتمل ومسلّم', '#34d399', 'rgba(16,185,129,.15)'],
+        $item->status === 'on_hold' => ['متوقف مؤقتاً', '#fbbf24', 'rgba(245,158,11,.15)'],
+        $isDelayed => ['متأخر', '#f87171', 'rgba(239,68,68,.15)'],
+        $item->status === 'in_progress' => ['قيد التنفيذ', '#60a5fa', 'rgba(59,130,246,.15)'],
+        default => ['لم يبدأ', '#94a3b8', 'rgba(148,163,184,.15)'],
+    };
+
+    $progressColor = match (true) {
+        $progress >= 100 => '#10b981',
+        $elapsed !== null && $elapsed - $progress > 15 => '#f87171',
+        $progress > 0 => '#3b82f6',
+        default => '#64748b',
+    };
+
+    $deliveryText = match (true) {
+        $item->status === 'completed' => $item->actual_end_date ? 'اتسلّم '.$item->actual_end_date->format('d/m/Y') : 'اتسلّم',
+        $daysLeft === null => 'من غير ميعاد تسليم',
+        $daysLeft < 0 => 'متأخر '.abs($daysLeft).' يوم عن التسليم',
+        $daysLeft === 0 => 'التسليم النهارده',
+        default => 'باقي '.$daysLeft.' يوم على التسليم',
+    };
+    $deliveryColor = $daysLeft !== null && $daysLeft < 0 ? '#f87171' : ($daysLeft !== null && $daysLeft <= 14 ? '#fbbf24' : '#cbd5e1');
+
+    $estimate = $item->approvedEstimate;
+    $spent = (float) $item->total_expenses_amount;
+    $budget = $estimate ? (float) $estimate->cost_total : null;
+    $budgetWithReserve = $estimate ? (float) $estimate->cost_total + (float) $estimate->risk_total : null;
+    $spentPercent = $budget ? min(100, round($spent / $budget * 100)) : null;
+    $budgetColor = match (true) {
+        $budget === null => '#64748b',
+        $spent > $budgetWithReserve => '#ef4444',
+        $spent > $budget => '#f59e0b',
+        default => '#10b981',
+    };
+
+    $supervisors = $item->phases->pluck('supervisor')->filter()->unique('id');
+    $viewUrl = \App\Filament\Resources\ProjectResource::getUrl('view', ['record' => $item]);
+    $editUrl = $user?->can('update', $item) ? \App\Filament\Resources\ProjectResource::getUrl('edit', ['record' => $item]) : null;
+
+    $chip = 'display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(148,163,184,.1);border:1px solid rgba(148,163,184,.18);color:#cbd5e1;white-space:nowrap;';
+@endphp
+
+<div dir="rtl"
+     style="position:relative;display:flex;flex-direction:column;height:100%;width:100%;overflow:hidden;border-radius:20px;background:rgba(30,41,59,.88);border:1px solid rgba(255,255,255,.08);box-shadow:0 10px 28px -8px rgba(0,0,0,.45);color:#e2e8f0;"
+     class="transition duration-200 hover:-translate-y-0.5 hover:border-amber-500/40">
+
+    {{-- Accent line in the project type colour --}}
+    <div style="height:4px;background:{{ $theme['color'] }};opacity:.85;"></div>
+
+    <div style="padding:18px 18px 14px;display:flex;flex-direction:column;gap:14px;flex:1;">
+
+        {{-- Header: type, code, status --}}
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                <div style="width:42px;height:42px;flex-shrink:0;border-radius:12px;background:{{ $theme['soft'] }};border:1px solid {{ $theme['color'] }}44;display:flex;align-items:center;justify-content:center;font-size:20px;">{{ $theme['icon'] }}</div>
+                <div style="min-width:0;">
+                    <div style="font-size:11px;font-weight:800;color:{{ $theme['color'] }};">{{ $theme['name'] }}</div>
+                    <div style="font-size:11px;color:#94a3b8;font-family:ui-monospace,monospace;">{{ $item->project_code }}</div>
                 </div>
             </div>
-
-            <!-- Status & Contract Pill Stack -->
-            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
-                @if($item->isScheduleDelayed())
-                    <span style="font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 9999px; background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); display: inline-flex; align-items: center; gap: 6px; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;">
-                        <span style="width: 6px; height: 6px; border-radius: 50%; background: #ef4444;"></span>
-                        🔴 متأخر ({{ $item->delayed_sub_phases_count }} بنود متأخرة)
-                    </span>
-                @elseif($item->status === 'completed' || $progress >= 100)
-                    <span style="font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 9999px; background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); display: inline-flex; align-items: center; gap: 6px;">
-                        <span style="width: 6px; height: 6px; border-radius: 50%; background: #34d399;"></span>
-                        مكتملة Completed
-                    </span>
-                @elseif($item->status === 'in_progress' || $progress > 0)
-                    <span style="font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 9999px; background: rgba(59, 130, 246, 0.18); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35); display: inline-flex; align-items: center; gap: 6px;">
-                        <span style="width: 6px; height: 6px; border-radius: 50%; background: #60a5fa;"></span>
-                        قيد التنفيذ In Progress
-                    </span>
-                @else
-                    <span style="font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 9999px; background: rgba(148, 163, 184, 0.18); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.35); display: inline-flex; align-items: center; gap: 6px;">
-                        <span style="width: 6px; height: 6px; border-radius: 50%; background: #94a3b8;"></span>
-                        قادمة Upcoming
-                    </span>
-                @endif
-
-                @if(auth()->user()?->canSeeProjectFinancials())
-                <span style="font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 8px; background: rgba(245, 158, 11, 0.12); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.28);">
-                    @if($pricingModel === 'cost_plus_percent')
-                        نسبة إشراف {{ number_format($feePercent, 0) }}%
-                    @else
-                        سعر مقطوع
-                    @endif
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">
+                <span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;color:{{ $status[1] }};background:{{ $status[2] }};border:1px solid {{ $status[1] }}55;">
+                    <span style="width:6px;height:6px;border-radius:50%;background:{{ $status[1] }};"></span>{{ $status[0] }}
                 </span>
+                @if ($canSeeMoney)
+                    <span style="font-size:10px;font-weight:700;color:#fbbf24;">
+                        {{ ($item->contract?->pricing_model ?? 'cost_plus_percent') === 'fixed_price' ? 'سعر مقطوع' : 'نسبة إشراف '.number_format((float) $item->management_fee_percentage, 0).'%' }}
+                    </span>
                 @endif
             </div>
         </div>
 
-        <!-- Project Name & Client -->
-        <div style="margin-bottom: 18px;">
-            <h3 style="font-size: 19px; font-weight: 900; color: #ffffff; line-height: 1.4; margin-bottom: 6px;" class="group-hover:text-amber-400 transition-colors">
-                {{ $item->name }}
-            </h3>
-            <div style="font-size: 13px; color: #94a3b8; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span>👤 العميل: <strong style="color: #f1f5f9;">{{ $item->client?->name }}</strong></span>
-                <span>•</span>
-                <span>📍 <strong style="color: #cbd5e1;">{{ $item->location_address ?: 'الموقع محدد بالعقد' }}</strong></span>
-                @if($item->latitude && $item->longitude)
-                    <a href="https://www.google.com/maps?q={{ $item->latitude }},{{ $item->longitude }}" target="_blank" style="color: #60a5fa; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; padding: 2px 8px; border-radius: 6px; background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3);">
-                        <span>🗺️ الموقع على الخريطة</span>
-                    </a>
+        {{-- Name, client, location --}}
+        <div style="min-width:0;">
+            <a href="{{ $viewUrl }}" style="display:block;font-size:17px;font-weight:900;color:#fff;line-height:1.35;text-decoration:none;" class="hover:text-amber-400">{{ $item->name }}</a>
+            <div style="margin-top:4px;font-size:12px;color:#94a3b8;display:flex;flex-wrap:wrap;gap:4px 12px;">
+                <span>👤 {{ $item->client?->name ?? '—' }}</span>
+                <span style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📍 {{ $item->location_address ?: 'العنوان في العقد' }}</span>
+                @if ($item->latitude && $item->longitude)
+                    <a href="https://www.google.com/maps?q={{ $item->latitude }},{{ $item->longitude }}" target="_blank" style="color:#60a5fa;font-weight:700;text-decoration:none;">الخريطة ↗</a>
                 @endif
             </div>
         </div>
 
-        <!-- Circular Progress Ring & Dates Section -->
-        <div style="margin-bottom: 20px; background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(255, 255, 255, 0.06); padding: 14px 18px; border-radius: 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px;">
-            <div style="flex: 1;">
-                <div style="font-size: 11px; font-weight: 800; color: #94a3b8; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">الجدول الزمني للإنجاز</div>
-                <div style="display: flex; flex-direction: column; gap: 4px; font-size: 11px;">
-                    <div style="display: flex; align-items: center; gap: 6px; color: #cbd5e1;">
-                        <span style="color: #64748b;">📅 البدء:</span>
-                        <strong>{{ $item->start_date ? \Carbon\Carbon::parse($item->start_date)->format('d M Y') : 'غير محدد' }}</strong>
+        {{-- Progress vs time used --}}
+        @if ($canSeeProgress)
+            <div style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.05);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;">
+                <div>
+                    <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:4px;">
+                        <span style="color:#94a3b8;">الإنجاز</span>
+                        <span style="color:{{ $progressColor }};font-family:ui-monospace,monospace;">{{ number_format($progress, 0) }}%</span>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 6px; color: #cbd5e1;">
-                        <span style="color: #64748b;">🏁 التسليم:</span>
-                        <strong style="color: #fbbf24;">{{ $item->expected_end_date ? \Carbon\Carbon::parse($item->expected_end_date)->format('d M Y') : 'غير محدد' }}</strong>
+                    <div style="height:7px;border-radius:99px;background:rgba(148,163,184,.15);overflow:hidden;">
+                        <div style="height:100%;width:{{ min(100, $progress) }}%;background:{{ $progressColor }};border-radius:99px;"></div>
                     </div>
                 </div>
+                @if ($elapsed !== null)
+                    <div>
+                        <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:4px;">
+                            <span style="color:#94a3b8;">الوقت المستهلك</span>
+                            <span style="color:#94a3b8;font-family:ui-monospace,monospace;">{{ $elapsed }}%</span>
+                        </div>
+                        <div style="height:4px;border-radius:99px;background:rgba(148,163,184,.15);overflow:hidden;">
+                            <div style="height:100%;width:{{ $elapsed }}%;background:#94a3b8;border-radius:99px;"></div>
+                        </div>
+                    </div>
+                @endif
+                @if ($currentPhase)
+                    <div style="font-size:11px;color:#94a3b8;display:flex;justify-content:space-between;gap:8px;">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">المرحلة الحالية: <strong style="color:#e2e8f0;">{{ $currentPhase->name }}</strong></span>
+                        <span style="flex-shrink:0;">{{ $phasesDone }}/{{ $item->phases->count() }} مراحل</span>
+                    </div>
+                @endif
             </div>
+        @endif
 
-            <!-- Circular Progress Ring (hidden from workers, see User::canSeeProjectProgress) -->
-            @if(auth()->user()?->canSeeProjectProgress())
-            @php
-                $ringColor = match(true) {
-                    $progress >= 100 => '#10b981',
-                    $progress >= 50 => '#f59e0b',
-                    $progress > 0 => '#3b82f6',
-                    default => '#64748b'
-                };
-            @endphp
-            <div style="position: relative; width: 66px; height: 66px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                <svg style="width: 66px; height: 66px; transform: rotate(-90deg);" viewBox="0 0 36 36">
-                    <path style="stroke: rgba(255, 255, 255, 0.08); fill: none; stroke-width: 3.5;"
-                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-                    <path style="stroke: {{ $ringColor }}; fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: {{ min(100, $progress) }}, 100; filter: drop-shadow(0 0 4px {{ $ringColor }}66); transition: stroke-dasharray 0.6s ease;"
-                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-                </svg>
-                <div style="position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center;">
-                    <span style="font-size: 13px; font-weight: 900; color: #ffffff; font-family: monospace;">{{ number_format($progress, 0) }}%</span>
-                    <span style="font-size: 8px; color: #94a3b8; font-weight: 700; margin-top: -2px;">إنجاز</span>
+        {{-- Dates --}}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;">
+            <div style="color:#94a3b8;">البداية<div style="color:#e2e8f0;font-weight:800;font-size:12px;">{{ $item->start_date?->format('d/m/Y') ?? '—' }}</div></div>
+            <div style="color:#94a3b8;">التسليم<div style="color:#e2e8f0;font-weight:800;font-size:12px;">{{ $item->expected_end_date?->format('d/m/Y') ?? '—' }}</div></div>
+            <div style="grid-column:1 / -1;font-weight:800;color:{{ $deliveryColor }};">⏱ {{ $deliveryText }}@if ($delayedCount > 0) <span style="color:#f87171;">· {{ $delayedCount }} بند متأخر</span>@endif</div>
+        </div>
+
+        {{-- Budget (approved estimate) vs spent --}}
+        @if ($canSeeMoney)
+            <div style="background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.05);border-radius:14px;padding:12px 14px;">
+                @if ($budget)
+                    <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:4px;">
+                        <span style="color:#94a3b8;">المصروف من الميزانية</span>
+                        <span style="color:{{ $budgetColor }};">{{ number_format($spent, 0) }} / {{ number_format($budget, 0) }} ج.م</span>
+                    </div>
+                    <div style="height:6px;border-radius:99px;background:rgba(148,163,184,.15);overflow:hidden;">
+                        <div style="height:100%;width:{{ $spentPercent }}%;background:{{ $budgetColor }};border-radius:99px;"></div>
+                    </div>
+                @endif
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:{{ $budget ? '10px' : '0' }};text-align:center;">
+                    <div><div style="font-size:10px;color:#94a3b8;">المصروفات</div><div style="font-size:12px;font-weight:900;color:#fff;">{{ number_format($spent, 0) }}</div></div>
+                    <div><div style="font-size:10px;color:#94a3b8;">أتعاب الإشراف</div><div style="font-size:12px;font-weight:900;color:#fbbf24;">{{ number_format((float) $item->total_management_fees, 0) }}</div></div>
+                    <div><div style="font-size:10px;color:#94a3b8;">رصيد العهدة</div><div style="font-size:12px;font-weight:900;color:{{ (float) $item->client_balance >= 0 ? '#34d399' : '#f87171' }};">{{ number_format((float) $item->client_balance, 0) }}</div></div>
                 </div>
             </div>
+        @endif
+
+        {{-- Quick counts --}}
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <span style="{{ $chip }}">🧱 {{ $item->items_count }} بند</span>
+            <span style="{{ $chip }}">👷 {{ $item->active_craftsmen_count }} صنايعي في الموقع</span>
+            @if ($estimate)
+                <span style="{{ $chip }}color:#34d399;border-color:rgba(16,185,129,.3);">✔ مقايسة معتمدة v{{ $estimate->version }}</span>
             @endif
         </div>
-
-        <!-- Financial Mini Stats (view_project_financials only) -->
-        @if(auth()->user()?->canSeeProjectFinancials())
-        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 20px;">
-            <div style="background: rgba(15, 23, 42, 0.5); padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.05); text-align: center;">
-                <div style="font-size: 10px; color: #94a3b8; font-weight: 700;">المصروفات</div>
-                <div style="font-size: 13px; font-weight: 900; color: #ffffff; margin-top: 2px;">{{ number_format($item->total_expenses_amount, 0) }} ج.م</div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.5); padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.05); text-align: center;">
-                <div style="font-size: 10px; color: #fbbf24; font-weight: 700;">أتعاب الإشراف</div>
-                <div style="font-size: 13px; font-weight: 900; color: #fbbf24; margin-top: 2px;">{{ number_format($item->total_management_fees, 0) }} ج.م</div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.5); padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.05); text-align: center;">
-                <div style="font-size: 10px; color: {{ $item->client_balance >= 0 ? '#34d399' : '#f87171' }}; font-weight: 700;">رصيد العهدة</div>
-                <div style="font-size: 13px; font-weight: 900; color: {{ $item->client_balance >= 0 ? '#34d399' : '#f87171' }}; margin-top: 2px;">{{ number_format($item->client_balance, 0) }} ج.م</div>
-            </div>
-        </div>
-        @endif
     </div>
 
-    <!-- Footer: Team & Prominent Large Action Button -->
-    <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.08); margin-top: auto;">
-        <!-- Team Stack -->
-        <div style="display: flex; align-items: center; gap: 10px;">
-            <div style="display: flex; align-items: center;">
-                @if($item->projectManager)
-                    <div style="width: 36px; height: 36px; border-radius: 50%; background: #f59e0b; color: #fff; font-size: 12px; font-weight: 900; display: flex; align-items: center; justify-content: center; border: 2px solid #1e293b; margin-left: -8px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);" title="مدير المشروع: {{ $item->projectManager->name }}">
-                        {{ mb_substr($item->projectManager->name, 0, 1) }}
-                    </div>
-                @endif
-                @php
-                    $supervisors = $item->phases->pluck('supervisor')->filter()->unique('id');
-                @endphp
-                @foreach($supervisors->take(3) as $sup)
-                    <div style="width: 36px; height: 36px; border-radius: 50%; background: #3b82f6; color: #fff; font-size: 12px; font-weight: 900; display: flex; align-items: center; justify-content: center; border: 2px solid #1e293b; margin-left: -8px; box-shadow: 0 4px 8px rgba(0,0,0,0.3);" title="مشرف: {{ $sup->name }}">
-                        {{ mb_substr($sup->name, 0, 1) }}
-                    </div>
-                @endforeach
-            </div>
-            <span style="font-size: 12px; color: #94a3b8; font-weight: 700;">
-                {{ $item->phases->count() }} مراحل
-            </span>
+    {{-- Footer: team and actions --}}
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px;border-top:1px solid rgba(255,255,255,.07);background:rgba(15,23,42,.35);">
+        <div style="display:flex;align-items:center;min-width:0;">
+            @if ($item->projectManager)
+                <span title="مدير المشروع: {{ $item->projectManager->name }}" style="width:30px;height:30px;border-radius:50%;background:#f59e0b;color:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid #1e293b;">{{ mb_substr($item->projectManager->name, 0, 1) }}</span>
+            @endif
+            @foreach ($supervisors->take(3) as $sup)
+                <span title="مشرف: {{ $sup->name }}" style="width:30px;height:30px;border-radius:50%;background:#3b82f6;color:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid #1e293b;margin-right:-8px;">{{ mb_substr($sup->name, 0, 1) }}</span>
+            @endforeach
+            <span style="font-size:11px;color:#94a3b8;margin-right:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ $item->projectManager?->name }}</span>
         </div>
-
-        <!-- Prominent Large Action Button (زر كبير وبارز وأنيق يوجه لصفحة الاستعراض) -->
-        <a href="{{ route('filament.admin.resources.projects.view', $item) }}"
-           style="background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%); color: #ffffff; font-size: 15px; font-weight: 900; padding: 12px 28px; border-radius: 16px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 10px; box-shadow: 0 8px 24px -4px rgba(245, 158, 11, 0.5); border: 1.5px solid rgba(255,255,255,0.25); cursor: pointer;"
-           class="hover:opacity-95 hover:scale-105 active:scale-95 transition-all duration-200">
-            <span>استعراض المراحل</span>
-            <span style="font-size: 18px; line-height: 1;">←</span>
-        </a>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            @if ($editUrl)
+                <a href="{{ $editUrl }}" title="تعديل" style="width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:rgba(148,163,184,.12);border:1px solid rgba(148,163,184,.2);color:#cbd5e1;text-decoration:none;">✎</a>
+            @endif
+            <a href="{{ $viewUrl }}" style="display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:10px;background:#f59e0b;color:#111827;font-size:13px;font-weight:900;text-decoration:none;" class="hover:opacity-90">
+                فتح المشروع <span>←</span>
+            </a>
+        </div>
     </div>
 </div>
 @endif
