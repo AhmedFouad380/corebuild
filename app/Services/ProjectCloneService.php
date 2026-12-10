@@ -19,6 +19,9 @@ class ProjectCloneService
         DB::transaction(function () use ($project, $template) {
             $template->load(['phases.subPhases.questions']);
 
+            // Phases cloned into a project that already has some (execution after design) go after them.
+            $offset = (int) $project->phases()->max('order_index');
+
             foreach ($template->phases as $phaseTemplate) {
                 $projectPhase = ProjectPhase::create([
                     'project_id' => $project->id,
@@ -27,7 +30,7 @@ class ProjectCloneService
                     'description' => $phaseTemplate->description,
                     'weight' => $phaseTemplate->default_weight,
                     'progress_percentage' => 0.00,
-                    'order_index' => $phaseTemplate->order_index,
+                    'order_index' => $phaseTemplate->order_index + $offset,
                     'is_sequential' => (bool) $phaseTemplate->is_sequential,
                     'status' => 'pending',
                 ]);

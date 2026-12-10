@@ -56,6 +56,7 @@ class Project extends Model
         'contingency_total' => 'decimal:2',
         'budget_locked_at' => 'datetime',
         'schedule_approved_at' => 'datetime',
+        'execution_started_at' => 'date',
         'service_scope' => \App\Enums\ServiceScope::class,
         'area_m2' => 'decimal:2',
         'design_fee' => 'decimal:2',

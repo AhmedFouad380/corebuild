@@ -4,7 +4,14 @@ namespace App\Filament\Resources\ProjectResource\Pages;
 
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectPhasesCardsWidget;
+use App\Enums\ServiceScope;
+use App\Models\ProjectTemplate;
+use App\Services\ExecutionHandoverService;
 use App\Services\InitialScheduleService;
+use Carbon\CarbonImmutable;
+use Filament\Forms;
+use Filament\Notifications\Notification;
+use Illuminate\Support\HtmlString;
 use Filament\Actions;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Contracts\Support\Htmlable;
@@ -27,6 +34,44 @@ class ViewProject extends ViewRecord
                 ->modalContent(fn () => view('filament.resources.projects.initial-schedule', [
                     'schedule' => app(InitialScheduleService::class)->build($this->record),
                 ])),
+            Actions\Action::make('start_execution')
+                ->label('بدء التنفيذ')
+                ->icon('heroicon-o-rocket-launch')
+                ->color('success')
+                ->authorize(fn (): bool => (bool) auth()->user()?->can('clone_templates') && (bool) auth()->user()?->can('edit_projects'))
+                ->visible(fn (): bool => (bool) $this->record->service_scope?->includesDesign() && $this->record->execution_started_at === null)
+                ->modalHeading('بدء التنفيذ في نفس المشروع')
+                ->modalDescription('مراحل التنفيذ هتتضاف بعد مراحل التصميم، وبنود المقايسة وميزانيتها هتترتبط بمراحلها، والجدول التفصيلي المعتمد هيتنقل لتاريخ البداية.')
+                ->form(fn () => [
+                    Forms\Components\Placeholder::make('blockers')
+                        ->label('لسه ناقص')
+                        ->content(fn () => new HtmlString('<ul style="list-style:disc;padding-inline-start:18px;color:#dc2626">'
+                            .collect(app(ExecutionHandoverService::class)->blockers($this->record))->map(fn ($b) => '<li>'.e($b).'</li>')->join('')
+                            .'</ul>'))
+                        ->visible(fn () => app(ExecutionHandoverService::class)->blockers($this->record) !== []),
+                    Forms\Components\Select::make('template_id')
+                        ->label('قالب مراحل التنفيذ')
+                        ->options(fn () => ProjectTemplate::query()
+                            ->where('is_active', true)
+                            ->where(fn ($q) => $q->whereNull('service_scope')->orWhere('service_scope', '!=', ServiceScope::Design->value))
+                            ->pluck('name', 'id'))
+                        ->required(),
+                    Forms\Components\DatePicker::make('start')
+                        ->label('بداية التنفيذ')
+                        ->default(fn () => $this->record->items()->min('planned_start') ?? today()->toDateString())
+                        ->required(),
+                ])
+                ->modalSubmitActionLabel('ابدأ التنفيذ')
+                ->action(function (array $data) {
+                    app(ExecutionHandoverService::class)->start(
+                        $this->record,
+                        ProjectTemplate::findOrFail($data['template_id']),
+                        CarbonImmutable::parse($data['start']),
+                        auth()->user(),
+                    );
+                    $this->record->refresh();
+                    Notification::make()->title('التنفيذ بدأ')->body('مراحل التنفيذ اتضافت في تاب المراحل.')->success()->send();
+                }),
             Actions\Action::make('print_estimate')
                 ->label('طباعة المقايسة المعتمدة')
                 ->icon('heroicon-o-printer')
