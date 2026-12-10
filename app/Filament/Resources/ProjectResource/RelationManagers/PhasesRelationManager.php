@@ -246,6 +246,7 @@ class PhasesRelationManager extends RelationManager
                     ->form(function (ProjectPhase $record) {
                         $subPhases = $record->subPhases()->visibleTo(auth()->user())->with(['questions', 'assignedUser'])->get();
                         $locks = ProjectSubPhase::locksFor($record->project_id);
+                        $paymentLocks = ProjectSubPhase::paymentLocksFor($record->project_id);
                         $formComponents = [];
 
                         foreach ($subPhases as $subPhase) {
@@ -312,8 +313,12 @@ class PhasesRelationManager extends RelationManager
                             $subComponents[] = Forms\Components\Toggle::make("approve_{$subPhase->id}")
                                 ->label("اعتماد هذا البند فوراً واحتسابه في نسبة إنجاز المشروع")
                                 ->default($subPhase->status === 'approved')
-                                ->disabled(isset($locks[$subPhase->id]))
-                                ->helperText(isset($locks[$subPhase->id]) ? "🔒 مقفولة لحد ما [{$locks[$subPhase->id]->name}] تتعتمد" : null)
+                                ->disabled(isset($locks[$subPhase->id]) || isset($paymentLocks[$subPhase->id]))
+                                ->helperText(match (true) {
+                                    isset($locks[$subPhase->id]) => "🔒 مقفولة لحد ما [{$locks[$subPhase->id]->name}] تتعتمد",
+                                    isset($paymentLocks[$subPhase->id]) => "💰 مستنية تحصيل [{$paymentLocks[$subPhase->id]->title}]",
+                                    default => null,
+                                })
                                 ->visible(fn (): bool => (bool) auth()->user()?->can('approve_subphases'));
 
                             $formComponents[] = Forms\Components\Section::make("{$subPhase->name} ({$subPhase->weight}%)")
@@ -326,7 +331,7 @@ class PhasesRelationManager extends RelationManager
                     ->action(function (ProjectPhase $record, array $data) {
                         DB::transaction(function () use ($record, $data) {
                             $subPhases = $record->subPhases()->visibleTo(auth()->user())->with('questions')->get();
-                            $locks = ProjectSubPhase::locksFor($record->project_id);
+                            $locks = ProjectSubPhase::locksFor($record->project_id) + ProjectSubPhase::paymentLocksFor($record->project_id);
 
                             foreach ($subPhases as $subPhase) {
                                 // A locked design stage takes no submission until the stage before it is approved.

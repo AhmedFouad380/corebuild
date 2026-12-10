@@ -50,17 +50,28 @@ class ProjectSubPhase extends Model
 
     protected static function booted(): void
     {
-        // In a sequential phase (design stages), a stage cannot start, be submitted or be
-        // approved while an earlier stage is still unapproved.
-        static::updating(function (ProjectSubPhase $subPhase) {
-            if (! $subPhase->isDirty('status') || ! in_array($subPhase->status, self::STARTED_STATUSES, true)) {
+        // Gates on a stage that is about to start, be submitted or be approved. On `saving`,
+        // which fires before `updating`, so a refused change leaves no activity log entry.
+        static::saving(function (ProjectSubPhase $subPhase) {
+            if (! $subPhase->exists || ! $subPhase->isDirty('status') || ! in_array($subPhase->status, self::STARTED_STATUSES, true)) {
                 return;
             }
 
+            // In a sequential phase (design stages), every earlier stage must be approved.
             if ($blocker = $subPhase->blockingStage()) {
                 throw BusinessRuleException::locked(
                     "المرحلة [{$subPhase->name}] مقفولة: لازم [{$blocker->name}] تتعتمد الأول."
                 );
+            }
+
+            // A stage with a payment milestone waits for it, unless someone allowed it in writing.
+            if ($subPhase->getOriginal('status') === 'pending' && ($due = $subPhase->duePayment())) {
+                throw BusinessRuleException::locked(sprintf(
+                    'المرحلة [%s] مستنية تحصيل دفعة [%s] بمبلغ %s ج.م.',
+                    $subPhase->name,
+                    $due->title,
+                    number_format((float) $due->amount, 2),
+                ));
             }
         });
     }
@@ -106,6 +117,36 @@ class ProjectSubPhase extends Model
         }
 
         return $locks;
+    }
+
+    public function paymentMilestones()
+    {
+        return $this->hasMany(ProjectPaymentMilestone::class);
+    }
+
+    /** The first payment this stage still waits for (unpaid and not overridden). */
+    public function duePayment(): ?ProjectPaymentMilestone
+    {
+        return $this->paymentMilestones()->due()->orderBy('sort_order')->first();
+    }
+
+    /**
+     * Stages of a project waiting for a payment, keyed by sub-phase id. Only stages not
+     * started yet are held back. One query for a whole table.
+     *
+     * @return array<int, ProjectPaymentMilestone>
+     */
+    public static function paymentLocksFor(int $projectId): array
+    {
+        return ProjectPaymentMilestone::query()
+            ->where('project_id', $projectId)
+            ->due()
+            ->whereHas('subPhase', fn (Builder $q) => $q->where('status', 'pending'))
+            ->orderBy('sort_order')
+            ->get()
+            ->unique('project_sub_phase_id')
+            ->keyBy('project_sub_phase_id')
+            ->all();
     }
 
     /** The earliest unapproved stage before this one in its project's chain, if any. */

@@ -18,6 +18,13 @@ $finishing = [
 ];
 
 return [
+    /*
+     * Default design fee plan (PaymentPlanService::suggest): the site visit fee is due before
+     * the first stage and counts toward the design fee; what is left is split over the stages
+     * after it in these percentages (before the 2D, before the 3D, before the full 2D).
+     */
+    'design_fee_split' => [50, 30, 20],
+
     'execution_stages' => [
         'finishing' => $finishing,
         'renovation' => $finishing,

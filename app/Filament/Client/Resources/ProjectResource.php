@@ -229,6 +229,7 @@ class ProjectResource extends Resource
         return [
             RelationManagers\ExpensesRelationManager::class,
             RelationManagers\PaymentsRelationManager::class,
+            RelationManagers\PaymentMilestonesRelationManager::class,
         ];
     }
 

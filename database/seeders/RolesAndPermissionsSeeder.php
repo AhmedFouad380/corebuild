@@ -64,6 +64,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_estimates', 'create_estimates', 'approve_estimates', 'override_estimate_risk',
                 'view_craftsman_assignments', 'manage_craftsman_assignments',
                 'run_drawing_analysis',
+                'manage_payment_milestones',
             ],
             // مهندس موقع
             'supervisor' => [
@@ -115,6 +116,8 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_craftsman_assignments' => 'استعراض جدول الصنايعية على المراحل ومددهم',
                 'manage_craftsman_assignments' => 'ربط الصنايعية بمراحل المشروع وتحديد مددهم والمبالغ المتفق عليها',
                 'run_drawing_analysis' => 'رفع رسومات المشروع وتحليلها بالذكاء الاصطناعي (بتتكلف فلوس لكل تحليل)',
+                'manage_payment_milestones' => 'عمل خطة دفعات المراحل (رسوم التصميم والمعاينة) وتسجيل تحصيلها',
+                'override_stage_payment' => 'فتح مرحلة قبل تحصيل دفعتها، بسبب مكتوب',
             ],
             'المراحل والبنود التنفيذية' => [
                 'view_phases' => 'استعراض المراحل والمهام التنفيذية',

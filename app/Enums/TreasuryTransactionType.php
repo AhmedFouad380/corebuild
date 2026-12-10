@@ -21,6 +21,7 @@ enum TreasuryTransactionType: string implements HasLabel, HasColor, HasIcon
     case ProjectExpensePayout = 'project_expense_payout'; // صرف فاتورة / خامات مشروع من العهدة (-)
     case ProfitTransferOut = 'profit_transfer_out';       // تحويل أرباح أتعاب الإشراف خارجة من خزينة العهد (-)
     case ProfitTransferIn = 'profit_transfer_in';         // استلام أرباح أتعاب الإشراف في خزينة الشركة (+)
+    case DesignFeeReceipt = 'design_fee_receipt';         // تحصيل دفعة من رسوم التصميم أو المعاينة: إيراد للشركة مش عهدة (+)
 
     // التحويلات والتسويات
     case TransferOut = 'transfer_out';                     // تحويل صادر (-)
@@ -41,6 +42,7 @@ enum TreasuryTransactionType: string implements HasLabel, HasColor, HasIcon
             self::ProjectExpensePayout => 'صرف فاتورة مشروع من العهدة',
             self::ProfitTransferOut => 'تحويل أرباح الإشراف من العهدة',
             self::ProfitTransferIn => 'استلام أرباح الإشراف بخزينة الشركة',
+            self::DesignFeeReceipt => 'تحصيل رسوم تصميم / معاينة',
             self::TransferOut => 'تحويل صادر',
             self::TransferIn => 'تحويل وارد',
             self::ManualAdjustment => 'تسوية رصيد',
@@ -51,7 +53,7 @@ enum TreasuryTransactionType: string implements HasLabel, HasColor, HasIcon
     public function getColor(): string | array | null
     {
         return match ($this) {
-            self::CapitalDeposit, self::ProfitTransferIn, self::ClientAdvanceDeposit, self::AdvanceRepayment, self::TransferIn => 'success',
+            self::CapitalDeposit, self::ProfitTransferIn, self::ClientAdvanceDeposit, self::AdvanceRepayment, self::TransferIn, self::DesignFeeReceipt => 'success',
             self::OwnerWithdrawal, self::CompanyExpense, self::PayrollPayment, self::AdvanceDisbursement, self::ProjectExpensePayout, self::ProfitTransferOut, self::TransferOut => 'danger',
             self::ManualAdjustment, self::Reversal => 'warning',
         };
@@ -60,7 +62,7 @@ enum TreasuryTransactionType: string implements HasLabel, HasColor, HasIcon
     public function getIcon(): ?string
     {
         return match ($this) {
-            self::CapitalDeposit, self::ProfitTransferIn => 'heroicon-o-arrow-down-tray',
+            self::CapitalDeposit, self::ProfitTransferIn, self::DesignFeeReceipt => 'heroicon-o-arrow-down-tray',
             self::ClientAdvanceDeposit => 'heroicon-o-shield-check',
             self::OwnerWithdrawal, self::CompanyExpense, self::PayrollPayment => 'heroicon-o-arrow-up-tray',
             self::ProfitTransferOut => 'heroicon-o-arrow-path',
@@ -74,6 +76,7 @@ enum TreasuryTransactionType: string implements HasLabel, HasColor, HasIcon
         return in_array($this, [
             self::CapitalDeposit,
             self::ProfitTransferIn,
+            self::DesignFeeReceipt,
             self::ClientAdvanceDeposit,
             self::AdvanceRepayment,
             self::TransferIn,

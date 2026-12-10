@@ -32,6 +32,28 @@ class SubPhasesRelationManager extends RelationManager
         return $this->stageLocks[$record->id] ?? null;
     }
 
+    /** @var array<int, \App\Models\ProjectPaymentMilestone>|null Stages waiting for a payment (ProjectSubPhase::paymentLocksFor). */
+    protected ?array $paymentLocks = null;
+
+    /** The unpaid payment this stage waits for, if it has not started yet. */
+    protected function paymentLock(ProjectSubPhase $record): ?\App\Models\ProjectPaymentMilestone
+    {
+        $this->paymentLocks ??= ProjectSubPhase::paymentLocksFor($this->getOwnerRecord()->id);
+
+        return $this->paymentLocks[$record->id] ?? null;
+    }
+
+    protected function isHeldBack(ProjectSubPhase $record): bool
+    {
+        return $this->stageLock($record) !== null || $this->paymentLock($record) !== null;
+    }
+
+    protected function resetLocks(): void
+    {
+        $this->stageLocks = null;
+        $this->paymentLocks = null;
+    }
+
     public function form(Form $form): Form
     {
         return $form
@@ -107,14 +129,18 @@ class SubPhasesRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('status')
                     ->label('حالة البند')
                     ->badge()
-                    ->formatStateUsing(fn ($state, ProjectSubPhase $record) => $state === 'pending' && $this->stageLock($record) ? '🔒 مقفولة' : match ($state) {
+                    ->formatStateUsing(fn ($state, ProjectSubPhase $record) => $state === 'pending' && $this->stageLock($record) ? '🔒 مقفولة' : ($state === 'pending' && $this->paymentLock($record) ? '💰 مستنية دفعة' : match ($state) {
                         'approved' => '✅ معتمد (100%)',
                         'submitted' => '⏳ تم الرفع',
                         'rejected' => '❌ مرفوض',
                         'in_progress' => '🔨 جاري العمل',
                         default => '⚪ لم يبدأ',
+                    }))
+                    ->description(fn (ProjectSubPhase $record) => match (true) {
+                        ($blocker = $this->stageLock($record)) !== null => "مستنية اعتماد: {$blocker->name}",
+                        ($due = $this->paymentLock($record)) !== null => "مستنية تحصيل: {$due->title}",
+                        default => null,
                     })
-                    ->description(fn (ProjectSubPhase $record) => ($blocker = $this->stageLock($record)) ? "مستنية اعتماد: {$blocker->name}" : null)
                     ->color(fn ($state) => match ($state) {
                         'approved' => 'success',
                         'submitted' => 'warning',
@@ -185,13 +211,13 @@ class SubPhasesRelationManager extends RelationManager
                             ->success()
                             ->send();
                     })
-                    ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['pending', 'rejected']) && ! $this->stageLock($record))
-                    ->after(fn () => $this->stageLocks = null),
+                    ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['pending', 'rejected']) && ! $this->isHeldBack($record))
+                    ->after(fn () => $this->resetLocks()),
 
                 // 1. تسجيل إنجاز هذا البند تحديداً ورفع الصور
                 Tables\Actions\Action::make('submit_single_work')
-                    ->visible(fn (ProjectSubPhase $record) => ! $this->stageLock($record))
-                    ->after(fn () => $this->stageLocks = null)
+                    ->visible(fn (ProjectSubPhase $record) => ! $this->isHeldBack($record))
+                    ->after(fn () => $this->resetLocks())
                     ->authorize(fn (): bool => (bool) auth()->user()?->can('submit_subphases'))
                     ->label('تسجيل إنجاز البند')
                     ->icon('heroicon-m-clipboard-document-check')
@@ -362,8 +388,8 @@ class SubPhasesRelationManager extends RelationManager
                             ->success()
                             ->send();
                     })
-                    ->visible(fn (ProjectSubPhase $record) => $record->status !== 'approved' && ! $this->stageLock($record))
-                    ->after(fn () => $this->stageLocks = null),
+                    ->visible(fn (ProjectSubPhase $record) => $record->status !== 'approved' && ! $this->isHeldBack($record))
+                    ->after(fn () => $this->resetLocks()),
 
                 // 3. زر رفض البند
                 Tables\Actions\Action::make('reject_single')
@@ -385,7 +411,7 @@ class SubPhasesRelationManager extends RelationManager
                             ->send();
                     })
                     ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['submitted', 'approved']))
-                    ->after(fn () => $this->stageLocks = null),
+                    ->after(fn () => $this->resetLocks()),
 
                 // 4. عرض إجابات وصور الفحص السابقة
                 Tables\Actions\Action::make('view_submissions')
@@ -449,7 +475,7 @@ class SubPhasesRelationManager extends RelationManager
                                 }
                             });
                         })
-                    ->after(fn () => $this->stageLocks = null),
+                    ->after(fn () => $this->resetLocks()),
                 ]),
             ]);
     }

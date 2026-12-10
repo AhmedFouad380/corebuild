@@ -10,6 +10,7 @@ use App\Filament\Resources\ProjectResource\RelationManagers\CraftsmanAssignments
 use App\Filament\Resources\ProjectResource\RelationManagers\DrawingAnalysesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\EstimatesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\PaymentMilestonesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectItemsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\SubPhasesRelationManager;
@@ -473,6 +474,7 @@ class ProjectResource extends Resource
             SubPhasesRelationManager::class,
             PhasesRelationManager::class,
             ExpensesRelationManager::class,
+            PaymentMilestonesRelationManager::class,
             ClientPaymentsRelationManager::class,
             ActivityLogsRelationManager::class,
         ];

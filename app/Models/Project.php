@@ -21,6 +21,7 @@ class Project extends Model
         'project_type',
         'service_scope',
         'area_m2',
+        'design_fee',
         'management_fee_percentage',
         'total_expenses_amount',
         'total_management_fees',
@@ -56,6 +57,7 @@ class Project extends Model
         'budget_locked_at' => 'datetime',
         'service_scope' => \App\Enums\ServiceScope::class,
         'area_m2' => 'decimal:2',
+        'design_fee' => 'decimal:2',
     ];
 
     /**
@@ -120,6 +122,11 @@ class Project extends Model
     public function phases()
     {
         return $this->hasMany(ProjectPhase::class)->orderBy('order_index');
+    }
+
+    public function paymentMilestones()
+    {
+        return $this->hasMany(ProjectPaymentMilestone::class)->orderBy('sort_order')->orderBy('id');
     }
 
     public function subPhases()
