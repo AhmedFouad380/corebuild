@@ -25,6 +25,11 @@ class SubPhaseTemplate extends Model
         return $this->belongsTo(PhaseTemplate::class, 'phase_template_id');
     }
 
+    public function workItems()
+    {
+        return $this->hasMany(WorkItem::class);
+    }
+
     public function questions()
     {
         return $this->hasMany(SubPhaseTemplateQuestion::class)->orderBy('order_index');

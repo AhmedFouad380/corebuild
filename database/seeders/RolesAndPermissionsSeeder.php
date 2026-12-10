@@ -59,6 +59,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_materials', 'manage_materials',
                 'view_suppliers', 'manage_suppliers',
                 'view_craftsmen', 'manage_craftsmen',
+                'view_work_items', 'manage_work_items',
             ],
             // مهندس موقع
             'supervisor' => [
@@ -68,6 +69,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_clients',
                 'view_audit_logs',
                 'view_materials', 'view_suppliers', 'view_craftsmen',
+                'view_work_items',
             ],
             // فني تنفيذ
             'worker' => [
@@ -139,6 +141,8 @@ class RolesAndPermissionsSeeder extends Seeder
                 'manage_suppliers' => 'إضافة وتعديل بيانات الموردين',
                 'view_craftsmen' => 'استعراض الصنايعية ومقاولي الباطن',
                 'manage_craftsmen' => 'إضافة وتعديل بيانات الصنايعية ومصنعياتهم',
+                'view_work_items' => 'استعراض كتالوج البنود ومعدلات استهلاكها وتكلفتها',
+                'manage_work_items' => 'إضافة وتعديل بنود الكتالوج ومعدلات الاستهلاك والمصنعية',
             ],
             'الموظفين والأدوار والصلاحيات' => [
                 'view_users' => 'استعراض فريق العمل والموظفين',
