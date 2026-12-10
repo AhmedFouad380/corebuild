@@ -9,6 +9,7 @@ use App\Enums\TakeoffBasis;
 use App\Enums\TakeoffOpeningKind;
 use App\Enums\TakeoffSpaceType;
 use App\Models\DrawingAnalysis;
+use App\Models\DrawingAnalysisMessage;
 use App\Models\WorkItem;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -54,7 +55,16 @@ class ClaudeDrawingAnalyzer implements DrawingAnalyzer
         }
 
         $text = '';
+        $content = [];
         foreach ($message->content as $block) {
+            // Kept as sent, so the next turn of the conversation replays them byte for byte.
+            match ($block->type) {
+                'thinking' => $content[] = ['type' => 'thinking', 'thinking' => $block->thinking, 'signature' => $block->signature],
+                'redacted_thinking' => $content[] = ['type' => 'redacted_thinking', 'data' => $block->data],
+                'text' => $content[] = ['type' => 'text', 'text' => $block->text],
+                default => null,
+            };
+
             if ($block->type === 'text') {
                 $text .= $block->text;
             }
@@ -68,11 +78,13 @@ class ClaudeDrawingAnalyzer implements DrawingAnalyzer
 
         return [
             'data' => $data,
+            'content' => $content,
             'model' => $message->model,
             'usage' => [
                 'input' => (int) $message->usage->inputTokens,
                 'output' => (int) $message->usage->outputTokens,
                 'cache_write' => (int) ($message->usage->cacheCreationInputTokens ?? 0),
+                'cache_write_1h' => (int) ($message->usage->cacheCreation?->ephemeral1hInputTokens ?? 0),
                 'cache_read' => (int) ($message->usage->cacheReadInputTokens ?? 0),
             ],
         ];
@@ -81,35 +93,116 @@ class ClaudeDrawingAnalyzer implements DrawingAnalyzer
     /**
      * The named arguments of the streamed beta Messages call.
      *
-     * The system prompt (instructions + catalog) is the same for every analysis of a project
-     * type, so it is cached; the drawings and the engineer's notes come after it.
+     * The conversation is resent whole on every turn: the drawings and the first instructions,
+     * then each Claude reply (its blocks exactly as returned) and each engineer reply. The
+     * system prompt and the schema are frozen on the analysis, so the prefix never changes:
+     * the prompt cache (1 hour, since the engineer takes time to answer) covers everything up
+     * to the last turn, and Claude's earlier reasoning stays valid.
      */
     public function buildRequest(DrawingAnalysis $analysis): array
     {
-        $catalog = $this->catalog($analysis->project?->project_type);
+        [$system, $schema] = $this->context($analysis);
+        $cache = ['type' => 'ephemeral', 'ttl' => '1h'];
 
-        $content = [];
+        $first = [];
         foreach ($analysis->files ?? [] as $path) {
-            $content[] = $this->fileBlock($path, $analysis->fileName($path));
+            $first[] = $this->fileBlock($path, $analysis->fileName($path));
         }
-        $content[] = ['type' => 'text', 'text' => $this->userPrompt($analysis)];
+        $first[] = ['type' => 'text', 'text' => $this->userPrompt($analysis)];
+
+        $messages = [['role' => 'user', 'content' => $first]];
+
+        foreach ($analysis->messages()->get() as $turn) {
+            $messages[] = $turn->isFromClaude()
+                ? ['role' => 'assistant', 'content' => $turn->content ?: [['type' => 'text', 'text' => json_encode($turn->result, JSON_UNESCAPED_UNICODE)]]]
+                : ['role' => 'user', 'content' => $this->replyContent($turn)];
+        }
+
+        // One moving breakpoint on the newest turn; earlier turns are found by the cache lookback.
+        $last = array_key_last($messages);
+        $lastBlock = array_key_last($messages[$last]['content']);
+        $messages[$last]['content'][$lastBlock]['cacheControl'] = $cache;
 
         return [
             'model' => config('services.anthropic.model'),
             'maxTokens' => 64000,
             'system' => [
-                ['type' => 'text', 'text' => $this->systemPrompt($catalog), 'cacheControl' => ['type' => 'ephemeral']],
+                ['type' => 'text', 'text' => $system, 'cacheControl' => $cache],
             ],
-            'messages' => [['role' => 'user', 'content' => $content]],
+            'messages' => $messages,
+            // If the history ever stops matching (e.g. the project was renamed), Claude's
+            // earlier reasoning is dropped instead of failing the turn.
+            'thinking' => ['type' => 'adaptive', 'blockBinding' => ['prefixMismatchBehavior' => 'drop_block']],
             'outputConfig' => [
                 'effort' => config('services.anthropic.effort'),
-                'format' => ['type' => 'json_schema', 'schema' => static::schema(array_keys($catalog))],
+                'format' => ['type' => 'json_schema', 'schema' => $schema],
             ],
             // If a safety classifier declines on the main model, the API retries on a fallback
             // model within the same call instead of failing the analysis.
-            'betas' => ['server-side-fallback-2026-07-01'],
+            'betas' => ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'],
             'fallbacks' => 'default',
         ];
+    }
+
+    /**
+     * System prompt and answer schema of an analysis, frozen at its first run (the catalog may
+     * change later; the conversation must not).
+     *
+     * @return array{0: string, 1: array}
+     */
+    public function context(DrawingAnalysis $analysis): array
+    {
+        if ($analysis->system_prompt === null || $analysis->output_schema === null) {
+            $catalog = $this->catalog($analysis->project?->project_type);
+            $analysis->forceFill([
+                'system_prompt' => $this->systemPrompt($catalog),
+                'output_schema' => static::schema(array_keys($catalog)),
+            ]);
+
+            if ($analysis->exists) {
+                $analysis->saveQuietly();
+            }
+        }
+
+        return [$analysis->system_prompt, $analysis->output_schema];
+    }
+
+    /** An engineer turn: new attachments first, then the answers and the note. */
+    private function replyContent(DrawingAnalysisMessage $turn): array
+    {
+        $content = [];
+        foreach ($turn->files ?? [] as $path) {
+            $content[] = $this->fileBlock($path, $turn->fileName($path));
+        }
+        $content[] = ['type' => 'text', 'text' => $this->replyPrompt($turn)];
+
+        return $content;
+    }
+
+    public function replyPrompt(DrawingAnalysisMessage $turn): string
+    {
+        $parts = [];
+        $answers = collect($turn->answers ?? [])->filter(fn ($row) => filled($row['answer'] ?? null) || ! empty($row['unknown']));
+
+        if ($answers->isNotEmpty()) {
+            $parts[] = "The site engineer's answers to your questions:\n".$answers->values()->map(fn ($row, $i) => ($i + 1).'. Q: '.$row['question']."\n   A: "
+                .(! empty($row['unknown']) ? '(does not know — keep a typical assumption and list it in assumptions)' : $row['answer']))->join("\n");
+        }
+
+        if (filled($turn->body)) {
+            $parts[] = "Note from the site engineer:\n".$turn->body;
+        }
+
+        if (! empty($turn->files)) {
+            $parts[] = 'New files attached above: '.collect($turn->files)->map(fn ($path) => $turn->fileName($path))->join(', ').'.';
+        }
+
+        $parts[] = 'Update the takeoff draft with this. The engineer\'s answers and notes override the drawings and your assumptions. '
+            .'Return the complete updated draft (every space, not only the changed ones) in the same format. '
+            .'In reply, answer the engineer briefly in Egyptian Arabic; in changes, list what changed from your previous draft; '
+            .'keep in questions only what is still open (new ones included) and drop assumptions the answers settled.';
+
+        return implode("\n\n", $parts);
     }
 
     /**
@@ -160,6 +253,9 @@ Opening kinds:
 - Skip what has no fitting catalog item and mention it in assumptions instead of forcing a wrong code. Leave out external areas (gardens, external stairs) unless their finishes are specified.
 - Write names, notes, assumptions and questions in Egyptian Arabic. Keep drawing refs (S01, D03, W02) in names and codes so the engineer can find them.
 - confidence: high = read from a schedule or dimension, medium = derived or typical, low = guessed.
+
+## Conversation
+The engineer may answer your questions, correct you or attach more drawings in later turns. Every answer is a complete draft: all spaces, not only the changed ones. reply is your short message to the engineer in Egyptian Arabic (on the first draft: what you read and what you need most); changes lists what changed from your previous draft (empty on the first draft).
 
 ## Catalog (code | name | unit | section)
 {$lines}
@@ -257,6 +353,8 @@ PROMPT;
         ]);
 
         return $object([
+            'reply' => ['type' => 'string'],
+            'changes' => ['type' => 'array', 'items' => ['type' => 'string']],
             'summary' => ['type' => 'string'],
             'assumptions' => ['type' => 'array', 'items' => ['type' => 'string']],
             'questions' => ['type' => 'array', 'items' => $object([
@@ -275,10 +373,14 @@ PROMPT;
     {
         $prices = config('services.anthropic.prices');
 
+        // cache_write counts every cache write; cache_write_1h is the part written for 1 hour.
+        $hour = min($usage['cache_write_1h'] ?? 0, $usage['cache_write'] ?? 0);
+
         return round((
             ($usage['input'] ?? 0) * $prices['input']
             + ($usage['output'] ?? 0) * $prices['output']
-            + ($usage['cache_write'] ?? 0) * $prices['cache_write']
+            + (($usage['cache_write'] ?? 0) - $hour) * $prices['cache_write']
+            + $hour * $prices['cache_write_1h']
             + ($usage['cache_read'] ?? 0) * $prices['cache_read']
         ) / 1_000_000, 4);
     }

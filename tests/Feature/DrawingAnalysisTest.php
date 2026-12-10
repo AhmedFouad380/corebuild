@@ -141,7 +141,8 @@ class DrawingAnalysisTest extends TestCase
         $content = $request['messages'][0]['content'];
 
         $this->assertSame('claude-opus-5-5', $request['model']);
-        $this->assertSame(['type' => 'ephemeral'], $request['system'][0]['cacheControl']);
+        $this->assertSame(['type' => 'ephemeral', 'ttl' => '1h'], $request['system'][0]['cacheControl']);
+        $this->assertSame(['type' => 'ephemeral', 'ttl' => '1h'], $content[2]['cacheControl'], 'the drawings are cached for the conversation');
         $this->assertStringContainsString('WI-PORCELAIN-FLOOR | بورسلين أرضيات | م²', $request['system'][0]['text']);
         $this->assertStringNotContainsString('WI-CONCRETE', $request['system'][0]['text']);   // other project type
         $this->assertSame('document', $content[0]['type']);

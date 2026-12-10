@@ -2,14 +2,13 @@
 
 namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
-use App\Models\DesignDeliverableVersion;
-use Illuminate\Support\Str;
-
 use App\Enums\DrawingAnalysisStatus;
 use App\Jobs\AnalyzeDrawings;
+use App\Models\DesignDeliverableVersion;
 use App\Models\DrawingAnalysis;
 use App\Services\Takeoff\ClaudeDrawingAnalyzer;
 use App\Services\Takeoff\DrawingAnalysisImporter;
+use App\Services\Takeoff\DrawingConversation;
 use Filament\Forms;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -17,6 +16,8 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 
 /**
  * Project drawings sent to Claude to draft the takeoff form: upload, follow the run, read the
@@ -70,7 +71,8 @@ class DrawingAnalysesRelationManager extends RelationManager
                     ->description(fn (DrawingAnalysis $record) => $record->status === DrawingAnalysisStatus::Failed ? str($record->error)->limit(80) : null),
                 Tables\Columns\TextColumn::make('spaces_found')
                     ->label('أوض / أسئلة')
-                    ->state(fn (DrawingAnalysis $record) => $record->result ? count($record->draftSpaces()).' / '.count($record->questions()) : '—'),
+                    ->state(fn (DrawingAnalysis $record) => $record->result ? count($record->draftSpaces()).' / '.count($record->questions()) : '—')
+                    ->description(fn (DrawingAnalysis $record) => $record->versionCount() > 1 ? 'النسخة '.$record->versionCount() : null),
                 Tables\Columns\TextColumn::make('cost_usd')
                     ->label('التكلفة')
                     ->formatStateUsing(fn ($state) => '$'.number_format((float) $state, 2))
@@ -91,6 +93,16 @@ class DrawingAnalysesRelationManager extends RelationManager
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('إغلاق')
                     ->modalContent(fn (DrawingAnalysis $record) => view('filament.resources.projects.drawing-analysis-result', ['analysis' => $record])),
+                $this->conversationAction(),
+                Tables\Actions\Action::make('discard_reply')
+                    ->label('إلغاء الرد الفاشل')
+                    ->icon('heroicon-o-arrow-uturn-left')
+                    ->color('gray')
+                    ->visible(fn (DrawingAnalysis $record) => app(DrawingConversation::class)->failedReply($record) !== null)
+                    ->authorize(fn (DrawingAnalysis $record): bool => (bool) auth()->user()?->can('update', $record))
+                    ->requiresConfirmation()
+                    ->modalDescription('ردك الأخير هيتمسح والتحليل يرجع لآخر نسخة سليمة، وتقدر تكتب الرد تاني.')
+                    ->action(fn (DrawingAnalysis $record) => app(DrawingConversation::class)->discardFailedReply($record, auth()->user())),
                 Tables\Actions\Action::make('import')
                     ->label('نقل للاستمارة')
                     ->icon('heroicon-o-arrow-down-tray')
@@ -98,7 +110,13 @@ class DrawingAnalysesRelationManager extends RelationManager
                     ->visible(fn (DrawingAnalysis $record) => $record->status === DrawingAnalysisStatus::Completed)
                     ->authorize(fn (): bool => (bool) auth()->user()?->can('manage_project_items'))
                     ->modalHeading('نقل المسودة لاستمارة الحصر')
-                    ->modalDescription('الأوض هتنزل في "استمارة الحصر" بعلامة "ذكاء اصطناعي". مش هتدخل في الكميات غير لما تراجع كل أوضة وتضغط "تأكيد".')
+                    ->modalDescription(fn (DrawingAnalysis $record) => collect([
+                        count($record->questions()) > 0
+                            ? '⚠️ لسه في '.count($record->questions()).' سؤال مفتوح من Claude. تقدر ترد عليهم من "المحادثة" الأول، أو تنقل والافتراضات هتفضل في ملاحظات الأوض.'
+                            : null,
+                        'هيتنقل آخر نسخة (النسخة '.max(1, $record->versionCount()).')، والمحادثة هتتقفل.',
+                        'الأوض هتنزل في "استمارة الحصر" بعلامة "ذكاء اصطناعي". مش هتدخل في الكميات غير لما تراجع كل أوضة وتضغط "تأكيد".',
+                    ])->filter()->join(' '))
                     ->modalSubmitActionLabel('نقل')
                     ->form([
                         Forms\Components\Checkbox::make('replace_drafts')
@@ -136,6 +154,96 @@ class DrawingAnalysesRelationManager extends RelationManager
             ])
             ->emptyStateHeading('لسه مفيش تحليلات')
             ->emptyStateDescription('اضغط "تحليل رسومات" وارفع ملفات المشروع.');
+    }
+
+    /**
+     * "المحادثة": the thread with Claude, and a reply form (answers to the open questions, a
+     * note, more drawings) while the analysis is open for review.
+     */
+    private function conversationAction(): Tables\Actions\Action
+    {
+        $conversation = app(DrawingConversation::class);
+        $maxMb = (int) config('services.anthropic.max_upload_mb', 20);
+        $blocker = fn (DrawingAnalysis $record) => $conversation->blocker($record, auth()->user());
+
+        return Tables\Actions\Action::make('conversation')
+            ->label(fn (DrawingAnalysis $record) => $record->messages()->where('role', 'user')->exists() ? 'المحادثة' : 'رد على Claude')
+            ->icon('heroicon-o-chat-bubble-left-right')
+            ->color('primary')
+            ->visible(fn (DrawingAnalysis $record) => $record->result !== null || $record->messages()->exists())
+            ->authorize(fn (DrawingAnalysis $record): bool => (bool) auth()->user()?->can('update', $record))
+            ->slideOver()
+            ->modalWidth('4xl')
+            ->modalHeading('المحادثة مع Claude')
+            ->modalDescription('رد على أسئلته أو صحّح اللي فهمه غلط أو ارفع رسومات زيادة، وهو هيطلّع نسخة جديدة كاملة من المسودة. كل رد بيتكلف (أقل من التحليل الأول لأن الرسومات بتتقري من الكاش لو رديت خلال ساعة).')
+            ->modalContent(fn (DrawingAnalysis $record) => view('filament.resources.projects.drawing-analysis-conversation', [
+                'analysis' => $record->load('messages.user'),
+                'blocker' => $blocker($record),
+                'repliesLeft' => max(0, DrawingConversation::maxReplies() - $conversation->repliesUsed($record)),
+            ]))
+            ->fillForm(fn (DrawingAnalysis $record) => [
+                'answers' => collect($record->questions())->map(fn (array $q) => [
+                    'question' => $q['question'],
+                    'reason' => $q['reason'] ?? '',
+                    'answer' => null,
+                    'unknown' => false,
+                ])->all(),
+            ])
+            ->form(fn (DrawingAnalysis $record) => $blocker($record) ? [] : [
+                Forms\Components\Repeater::make('answers')
+                    ->label('أسئلة Claude المفتوحة')
+                    ->addable(false)
+                    ->deletable(false)
+                    ->reorderable(false)
+                    ->visible(fn (Forms\Get $get) => ! empty($get('answers')))
+                    ->schema([
+                        Forms\Components\Hidden::make('question'),
+                        Forms\Components\Hidden::make('reason'),
+                        Forms\Components\Placeholder::make('question_view')
+                            ->hiddenLabel()
+                            ->content(fn (Forms\Get $get) => new HtmlString('<b>'.e($get('question')).'</b>'
+                                .(filled($get('reason')) ? '<div style="opacity:.65;font-size:12px;">'.e($get('reason')).'</div>' : ''))),
+                        Forms\Components\Textarea::make('answer')
+                            ->hiddenLabel()
+                            ->placeholder('ردك (سيبه فاضي لو مش هترد عليه دلوقتي)')
+                            ->rows(2)
+                            ->maxLength(1000),
+                        Forms\Components\Checkbox::make('unknown')->label('مش عارف — افترض انت واكتب افتراضك'),
+                    ]),
+                Forms\Components\Textarea::make('note')
+                    ->label('ملاحظة أو تصحيح')
+                    ->placeholder('مثال: المطبخ 4.20 × 3.10، والأرضية بورسلين 60×60 مش رخام')
+                    ->rows(3)
+                    ->maxLength(3000),
+                Forms\Components\FileUpload::make('files')
+                    ->label('رسومات أو صور زيادة (اختياري)')
+                    ->multiple()
+                    ->maxFiles(5)
+                    ->maxSize($maxMb * 1024)
+                    ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
+                    ->disk('local')
+                    ->directory(fn () => 'drawings/'.$this->getOwnerRecord()->id.'/replies')
+                    ->visibility('private')
+                    ->storeFileNamesIn('file_names'),
+            ])
+            ->modalSubmitAction(fn (DrawingAnalysis $record, $action) => $blocker($record) ? false : $action->label('ابعت لـ Claude'))
+            ->modalCancelActionLabel('إغلاق')
+            ->action(function (DrawingAnalysis $record, array $data) use ($conversation) {
+                $conversation->reply(
+                    $record,
+                    auth()->user(),
+                    array_values($data['answers'] ?? []),
+                    $data['note'] ?? null,
+                    array_values((array) ($data['files'] ?? [])),
+                    (array) ($data['file_names'] ?? []),
+                );
+
+                Notification::make()
+                    ->title('ردك اتبعت لـ Claude')
+                    ->body('النسخة الجديدة هتظهر في المحادثة لما يخلص (حوالي دقيقة).')
+                    ->success()
+                    ->send();
+            });
     }
 
     private function analyzeAction(): Tables\Actions\Action

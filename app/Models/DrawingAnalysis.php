@@ -29,6 +29,8 @@ class DrawingAnalysis extends Model
         'files',
         'file_names',
         'instructions',
+        'system_prompt',
+        'output_schema',
         'status',
         'model',
         'result',
@@ -50,6 +52,7 @@ class DrawingAnalysis extends Model
         'file_names' => 'array',
         'status' => DrawingAnalysisStatus::class,
         'result' => 'array',
+        'output_schema' => 'array',
         'cost_usd' => 'decimal:4',
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
@@ -58,10 +61,21 @@ class DrawingAnalysis extends Model
 
     protected static function booted(): void
     {
+        // Reply attachments go with the analysis (its messages are removed by the database cascade).
+        static::deleting(function (DrawingAnalysis $analysis) {
+            $analysis->filesToDelete = [
+                ...($analysis->files ?? []),
+                ...$analysis->messages()->get()->flatMap(fn (DrawingAnalysisMessage $message) => $message->files ?? [])->all(),
+            ];
+        });
+
         static::deleted(function (DrawingAnalysis $analysis) {
-            Storage::disk('local')->delete($analysis->files ?? []);
+            Storage::disk('local')->delete($analysis->filesToDelete);
         });
     }
+
+    /** @var list<string> */
+    public array $filesToDelete = [];
 
     public function project(): BelongsTo
     {
@@ -71,6 +85,18 @@ class DrawingAnalysis extends Model
     public function requestedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by');
+    }
+
+    /** The conversation after the first run, oldest first. */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(DrawingAnalysisMessage::class)->orderBy('id');
+    }
+
+    /** Claude's draft versions so far (the first run counts as version 1 once a conversation starts). */
+    public function versionCount(): int
+    {
+        return max($this->result !== null ? 1 : 0, $this->messages()->where('role', DrawingAnalysisMessage::ASSISTANT)->count());
     }
 
     public function spaces(): HasMany

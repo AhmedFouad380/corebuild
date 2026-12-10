@@ -32,6 +32,19 @@
         <div style="padding:10px 12px;border-radius:10px;background:rgba(59,130,246,.08);line-height:1.8;">{{ $result['summary'] }}</div>
     @endif
 
+    @if ($analysis->versionCount() > 1)
+        <div style="padding:8px 12px;border-radius:10px;background:rgba(16,185,129,.08);">
+            <b>النسخة {{ $analysis->versionCount() }}</b> بعد المحادثة مع Claude (التفاصيل من زرار "المحادثة").
+            @if (! empty($result['changes']))
+                <ul style="margin:4px 0 0;padding-inline-start:18px;">
+                    @foreach ($result['changes'] as $change)
+                        <li>{{ $change }}</li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+    @endif
+
     @if (! empty($result['questions']))
         <div>
             <div style="font-weight:800;margin-bottom:6px;">أسئلة لازم تتقفل قبل المقايسة</div>

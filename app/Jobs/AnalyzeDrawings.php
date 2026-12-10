@@ -5,9 +5,11 @@ namespace App\Jobs;
 use App\Contracts\DrawingAnalyzer;
 use App\Enums\DrawingAnalysisStatus;
 use App\Models\DrawingAnalysis;
+use App\Models\DrawingAnalysisMessage;
 use App\Services\Takeoff\ClaudeDrawingAnalyzer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -44,17 +46,37 @@ class AnalyzeDrawings implements ShouldQueue
             return;
         }
 
-        $analysis->update([
-            'status' => DrawingAnalysisStatus::Completed,
-            'result' => $response['data'],
-            'model' => $response['model'],
-            'input_tokens' => $response['usage']['input'],
-            'output_tokens' => $response['usage']['output'],
-            'cache_write_tokens' => $response['usage']['cache_write'],
-            'cache_read_tokens' => $response['usage']['cache_read'],
-            'cost_usd' => ClaudeDrawingAnalyzer::cost($response['usage']),
-            'completed_at' => now(),
-        ]);
+        $usage = $response['usage'];
+        $cost = ClaudeDrawingAnalyzer::cost($usage);
+
+        DB::transaction(function () use ($analysis, $response, $usage, $cost) {
+            // Every Claude answer is a version of the draft, the first run included.
+            $analysis->messages()->create([
+                'role' => DrawingAnalysisMessage::ASSISTANT,
+                'body' => $response['data']['reply'] ?? null,
+                'content' => $response['content'] ?? null,
+                'result' => $response['data'],
+                'model' => $response['model'],
+                'input_tokens' => $usage['input'],
+                'output_tokens' => $usage['output'],
+                'cache_write_tokens' => $usage['cache_write'],
+                'cache_read_tokens' => $usage['cache_read'],
+                'cost_usd' => $cost,
+            ]);
+
+            // The analysis holds the latest version and the running totals.
+            $analysis->update([
+                'status' => DrawingAnalysisStatus::Completed,
+                'result' => $response['data'],
+                'model' => $response['model'],
+                'input_tokens' => $analysis->input_tokens + $usage['input'],
+                'output_tokens' => $analysis->output_tokens + $usage['output'],
+                'cache_write_tokens' => $analysis->cache_write_tokens + $usage['cache_write'],
+                'cache_read_tokens' => $analysis->cache_read_tokens + $usage['cache_read'],
+                'cost_usd' => round((float) $analysis->cost_usd + $cost, 4),
+                'completed_at' => now(),
+            ]);
+        });
     }
 
     public function failed(?Throwable $e): void

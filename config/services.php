@@ -29,9 +29,12 @@ return [
         'prices' => [
             'input' => 4.00,
             'output' => 20.00,
-            'cache_write' => 5.00,
+            'cache_write' => 5.00,      // 5-minute cache
+            'cache_write_1h' => 8.00,   // 1-hour cache (the conversation's)
             'cache_read' => 0.20,
         ],
+        // Engineer replies allowed in one analysis conversation (each costs a Claude call).
+        'max_replies' => 10,
     ],
 
     'resend' => [
