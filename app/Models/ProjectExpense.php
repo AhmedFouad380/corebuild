@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Exceptions\BusinessRuleException;
+
 use App\Enums\MaterialPriceSource;
 use App\Enums\TransactionDirection;
 use App\Enums\TreasuryTransactionType;
@@ -18,6 +20,7 @@ class ProjectExpense extends Model
     use SoftDeletes, LogsProjectActivity, PostsToTreasury, GuardsStatusPermissions, BelongsToVisibleProject;
 
     protected $fillable = [
+        'budget_line_id',
         'project_id',
         'project_phase_id',
         'project_sub_phase_id',
@@ -93,6 +96,13 @@ class ProjectExpense extends Model
             if ($expense->isDirty('status') && $expense->status === 'approved' && empty($expense->approved_by)) {
                 $expense->approved_by = auth()->id();
                 $expense->approved_at = now();
+            }
+        });
+
+        static::saving(function ($expense) {
+            if ($expense->budget_line_id && $expense->isDirty(['budget_line_id', 'project_id'])
+                && ! BudgetLine::whereKey($expense->budget_line_id)->where('project_id', $expense->project_id)->exists()) {
+                throw BusinessRuleException::locked('بند الميزانية المختار مش تبع مشروع الفاتورة.');
             }
         });
 
@@ -304,5 +314,10 @@ class ProjectExpense extends Model
             receiptFile: $this->invoice_receipt_file,
             createdBy: $this->approved_by ?? $this->created_by,
         );
+    }
+
+    public function budgetLine()
+    {
+        return $this->belongsTo(BudgetLine::class);
     }
 }

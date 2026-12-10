@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\ProjectResource\Pages;
 use App\Filament\Resources\ProjectResource\RelationManagers\ActivityLogsRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\BudgetRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ClientPaymentsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\CraftsmanAssignmentsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\EstimatesRelationManager;
@@ -430,6 +431,7 @@ class ProjectResource extends Resource
         return [
             ProjectItemsRelationManager::class,
             EstimatesRelationManager::class,
+            BudgetRelationManager::class,
             CraftsmanAssignmentsRelationManager::class,
             SubPhasesRelationManager::class,
             PhasesRelationManager::class,

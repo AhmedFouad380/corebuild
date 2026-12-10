@@ -36,6 +36,8 @@ class Project extends Model
         'notes',
     ];
 
+    // budget_total, contingency_total and budget_locked_at are written by ProjectBudgetService only.
+
     protected $casts = [
         'management_fee_percentage' => 'decimal:2',
         'total_expenses_amount' => 'decimal:2',
@@ -47,6 +49,9 @@ class Project extends Model
         'start_date' => 'date',
         'expected_end_date' => 'date',
         'actual_end_date' => 'date',
+        'budget_total' => 'decimal:2',
+        'contingency_total' => 'decimal:2',
+        'budget_locked_at' => 'datetime',
     ];
 
     /**
@@ -131,6 +136,16 @@ class Project extends Model
     public function craftsmanAssignments()
     {
         return $this->hasMany(CraftsmanAssignment::class)->orderBy('start_date')->orderBy('id');
+    }
+
+    public function budgetLines()
+    {
+        return $this->hasMany(BudgetLine::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function hasBudget(): bool
+    {
+        return $this->budget_locked_at !== null;
     }
 
     public function items()

@@ -5,9 +5,12 @@ namespace App\Filament\Forms;
 use App\Enums\MaterialUnit;
 use App\Models\Craftsman;
 use App\Models\Material;
+use App\Models\Project;
 use App\Models\ProjectExpenseItem;
 use App\Models\Supplier;
 use App\Services\MaterialPriceBook;
+use App\Services\ProjectBudgetService;
+use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Forms;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
@@ -49,6 +52,15 @@ class ExpenseItemsSection
                         }
                     }),
 
+                Forms\Components\Select::make('budget_line_id')
+                    ->label('بند الميزانية')
+                    ->helperText('الفاتورة دي اتصرفت على أنهي بند من ميزانية المشروع؟ تقدر تختار بند مختلف لكل سطر تحت.')
+                    ->placeholder('مصروف عام على المشروع (مش مربوط ببند)')
+                    ->options(fn (Get $get, $livewire) => static::budgetLineOptions(static::projectId($get, $livewire)))
+                    ->searchable()
+                    ->visible(fn (Get $get, $livewire) => static::projectHasBudget(static::projectId($get, $livewire)))
+                    ->columnSpanFull(),
+
                 Forms\Components\Repeater::make('items')
                     ->label('سطور الفاتورة')
                     ->relationship()
@@ -68,7 +80,7 @@ class ExpenseItemsSection
                             ->relationship('material', 'name', fn (Builder $query) => $query->where('is_active', true))
                             ->searchable(['name', 'code', 'brand'])
                             ->live()
-                            ->afterStateUpdated(function (?string $state, Get $get, Set $set) {
+                            ->afterStateUpdated(function (?string $state, Get $get, Set $set, $livewire) {
                                 $material = $state ? Material::find($state) : null;
 
                                 if (! $material) {
@@ -77,6 +89,11 @@ class ExpenseItemsSection
 
                                 $set('description', $material->name);
                                 $set('unit', $material->unit?->value);
+
+                                if (blank($get('budget_line_id')) && blank($get('../../budget_line_id'))) {
+                                    $set('budget_line_id', app(ProjectBudgetService::class)
+                                        ->suggestLineForMaterial(static::projectId($get, $livewire, '../../'), $material->id));
+                                }
 
                                 if (blank($get('unit_price')) && $material->current_price !== null) {
                                     $set('unit_price', (float) $material->current_price);
@@ -94,7 +111,14 @@ class ExpenseItemsSection
                             ->label('البيان')
                             ->required()
                             ->maxLength(255)
-                            ->columnSpan(8),
+                            ->columnSpan(fn (Get $get, $livewire) => static::projectHasBudget(static::projectId($get, $livewire, '../../')) ? 4 : 8),
+                        Forms\Components\Select::make('budget_line_id')
+                            ->label('بند الميزانية')
+                            ->placeholder('زي بند الفاتورة')
+                            ->options(fn (Get $get, $livewire) => static::budgetLineOptions(static::projectId($get, $livewire, '../../')))
+                            ->searchable()
+                            ->visible(fn (Get $get, $livewire) => static::projectHasBudget(static::projectId($get, $livewire, '../../')))
+                            ->columnSpan(4),
                         Forms\Components\TextInput::make('quantity')
                             ->label('الكمية')
                             ->numeric()
@@ -130,6 +154,33 @@ class ExpenseItemsSection
             ])
             ->columns(2)
             ->collapsible();
+    }
+
+    /**
+     * The expense's project: the owner record inside the project's expenses tab, otherwise
+     * the form's project field. $prefix reaches the form root from a repeater item.
+     */
+    public static function projectId(Get $get, mixed $livewire, string $prefix = ''): ?int
+    {
+        if ($livewire instanceof RelationManager && $livewire->getOwnerRecord() instanceof Project) {
+            return $livewire->getOwnerRecord()->getKey();
+        }
+
+        $id = $get($prefix.'project_id');
+
+        return filled($id) ? (int) $id : null;
+    }
+
+    private static function projectHasBudget(?int $projectId): bool
+    {
+        return $projectId && Project::whereKey($projectId)->whereNotNull('budget_locked_at')->exists();
+    }
+
+    private static function budgetLineOptions(?int $projectId): array
+    {
+        $withMoney = (bool) auth()->user()?->canSeeProjectFinancials();
+
+        return app(ProjectBudgetService::class)->lineOptions($projectId, $withMoney);
     }
 
     /**

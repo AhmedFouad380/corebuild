@@ -229,6 +229,9 @@ class EstimateService
                     ->update(['status' => EstimateStatus::Superseded, 'superseded_at' => now()]);
 
                 $estimate->project->forceFill(['approved_estimate_id' => $estimate->id])->saveQuietly();
+
+                // The approved estimate becomes the project budget.
+                app(ProjectBudgetService::class)->generateFromEstimate($estimate);
             }
         });
     }

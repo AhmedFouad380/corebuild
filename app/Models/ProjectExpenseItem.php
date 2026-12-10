@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ProjectExpenseItem extends Model
 {
     protected $fillable = [
+        'budget_line_id',
         'project_expense_id',
         'material_id',
         'description',
@@ -51,6 +52,11 @@ class ProjectExpenseItem extends Model
             }
 
             $item->total = static::lineTotal($item->quantity, $item->unit_price);
+
+            if ($item->budget_line_id && $item->isDirty('budget_line_id')
+                && ! BudgetLine::whereKey($item->budget_line_id)->where('project_id', $item->expense?->project_id)->exists()) {
+                throw BusinessRuleException::locked('بند الميزانية المختار مش تبع مشروع الفاتورة.');
+            }
         });
 
         static::saved(fn (ProjectExpenseItem $item) => $item->expense?->syncInvoicePrices());
@@ -73,5 +79,10 @@ class ProjectExpenseItem extends Model
     public function material(): BelongsTo
     {
         return $this->belongsTo(Material::class)->withTrashed();
+    }
+
+    public function budgetLine()
+    {
+        return $this->belongsTo(BudgetLine::class);
     }
 }
