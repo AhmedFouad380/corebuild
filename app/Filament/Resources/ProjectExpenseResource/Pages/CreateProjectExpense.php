@@ -15,4 +15,9 @@ class CreateProjectExpense extends CreateRecord
         $data['created_by'] = auth()->id() ?? 1;
         return $data;
     }
+
+    protected function afterCreate(): void
+    {
+        $this->getRecord()->syncAmountFromItems();
+    }
 }

@@ -25,6 +25,7 @@ class MaterialPrice extends Model
         'supplier_name',
         'project_id',
         'project_expense_id',
+        'project_expense_item_id',
         'recorded_at',
         'recorded_by',
         'notes',
@@ -84,6 +85,11 @@ class MaterialPrice extends Model
     public function expense(): BelongsTo
     {
         return $this->belongsTo(ProjectExpense::class, 'project_expense_id');
+    }
+
+    public function expenseItem(): BelongsTo
+    {
+        return $this->belongsTo(ProjectExpenseItem::class, 'project_expense_item_id');
     }
 
     public function recorder(): BelongsTo

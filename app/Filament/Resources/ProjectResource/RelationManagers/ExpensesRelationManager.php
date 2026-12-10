@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
+use App\Filament\Forms\ExpenseItemsSection;
 use App\Models\ExpenseCategory;
 use App\Models\Project;
 use App\Models\ProjectExpense;
@@ -72,10 +73,15 @@ class ExpensesRelationManager extends RelationManager
                             ->required(),
                     ])->columns(3),
 
+                ExpenseItemsSection::make(),
+
                 Forms\Components\Section::make('المبالغ الحسابية ونسبة أتعاب الإشراف')
                     ->schema([
                         Forms\Components\TextInput::make('amount')
                             ->label('قيمة المصروف / الفاتورة')
+                            ->disabled(fn (Forms\Get $get): bool => filled($get('items')))
+                            ->dehydrated()
+                            ->helperText(fn (Forms\Get $get): ?string => filled($get('items')) ? 'محسوبة من سطور الفاتورة' : null)
                             ->numeric()
                             ->prefix('ج.م')
                             ->required()
@@ -211,10 +217,12 @@ class ExpensesRelationManager extends RelationManager
                     ->mutateFormDataUsing(function (array $data): array {
                         $data['created_by'] = auth()->id() ?? 1;
                         return $data;
-                    }),
+                    })
+                    ->after(fn (ProjectExpense $record) => $record->syncAmountFromItems()),
             ])
             ->actions([
-                Tables\Actions\EditAction::make(),
+                Tables\Actions\EditAction::make()
+                    ->after(fn (ProjectExpense $record) => $record->syncAmountFromItems()),
                 Tables\Actions\DeleteAction::make(),
             ])
             ->bulkActions([

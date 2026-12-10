@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\ProjectExpenseResource\Pages;
+use App\Filament\Forms\ExpenseItemsSection;
 use App\Models\ExpenseCategory;
 use App\Models\Project;
 use App\Models\ProjectExpense;
@@ -88,10 +89,15 @@ class ProjectExpenseResource extends Resource
                             ->required(),
                     ])->columns(3),
 
+                ExpenseItemsSection::make(),
+
                 Forms\Components\Section::make('المبالغ ونسبة أتعاب الإشراف')
                     ->schema([
                         Forms\Components\TextInput::make('amount')
                             ->label('قيمة المصروف الفعلي')
+                            ->disabled(fn (Forms\Get $get): bool => filled($get('items')))
+                            ->dehydrated()
+                            ->helperText(fn (Forms\Get $get): ?string => filled($get('items')) ? 'محسوبة من سطور الفاتورة' : null)
                             ->numeric()
                             ->prefix('ج.م')
                             ->required()
@@ -206,6 +212,17 @@ class ProjectExpenseResource extends Resource
                     ->badge()
                     ->color('gray')
                     ->sortable(),
+                Tables\Columns\TextColumn::make('vendor_name')
+                    ->label('المورد / الصنايعي')
+                    ->searchable()
+                    ->placeholder('—')
+                    ->toggleable(),
+                Tables\Columns\TextColumn::make('items_count')
+                    ->label('سطور')
+                    ->counts('items')
+                    ->badge()
+                    ->color('gray')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('amount')
                     ->label('المصروف')
                     ->money('EGP')
