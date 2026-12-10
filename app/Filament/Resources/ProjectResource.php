@@ -7,6 +7,7 @@ use App\Filament\Resources\ProjectResource\RelationManagers\ActivityLogsRelation
 use App\Filament\Resources\ProjectResource\RelationManagers\BudgetRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ClientPaymentsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\CraftsmanAssignmentsRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\DesignDeliverablesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\DrawingAnalysesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\EstimatesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
@@ -465,6 +466,7 @@ class ProjectResource extends Resource
     public static function getRelations(): array
     {
         return [
+            DesignDeliverablesRelationManager::class,
             TakeoffSpacesRelationManager::class,
             DrawingAnalysesRelationManager::class,
             ProjectItemsRelationManager::class,

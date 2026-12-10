@@ -42,9 +42,22 @@ class ProjectCloneService
                         'order_index' => $subPhaseTemplate->order_index,
                         'duration_days' => $subPhaseTemplate->duration_days ?? 3,
                         'action_type' => $subPhaseTemplate->action_type,
+                        'requires_client_approval' => (bool) $subPhaseTemplate->requires_client_approval,
+                        'free_revisions' => $subPhaseTemplate->free_revisions,
+                        'per_space' => (bool) $subPhaseTemplate->per_space,
                         'status' => 'pending',
                         'is_completed' => false,
                     ]);
+
+                    // A stage approved by the client as a whole gets its deliverable right away;
+                    // per-space stages (3D) get one per space when the designer lists them.
+                    if ($projectSubPhase->requires_client_approval && ! $projectSubPhase->per_space) {
+                        $projectSubPhase->deliverables()->create([
+                            'project_id' => $project->id,
+                            'title' => $projectSubPhase->name,
+                            'free_revisions' => $projectSubPhase->free_revisions,
+                        ]);
+                    }
 
                     foreach ($subPhaseTemplate->questions as $questionTemplate) {
                         ProjectSubPhaseQuestion::create([

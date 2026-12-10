@@ -17,6 +17,13 @@ class DesignProjectTemplateSeeder extends Seeder
 {
     public const NAME = 'تصميم داخلي';
 
+    /** Stages the client approves from the portal: [free revisions (null = unlimited), one deliverable per space]. */
+    public const CLIENT_APPROVAL_STAGES = [
+        'اعتماد 2D – البلان المعماري والفرش' => [null, false],
+        'اعتماد فراغات 3D' => [2, true],
+        'اعتماد 2D كامل – اللوحات التنفيذية' => [null, false],
+    ];
+
     public function run(): void
     {
         if (ProjectTemplate::where('name', self::NAME)->exists()) {
@@ -48,6 +55,9 @@ class DesignProjectTemplateSeeder extends Seeder
                         'duration_days' => $stage['days'],
                         'action_type' => $stage['action'],
                         'order_index' => $stageIndex + 1,
+                        'requires_client_approval' => isset(self::CLIENT_APPROVAL_STAGES[$stage['name']]),
+                        'free_revisions' => self::CLIENT_APPROVAL_STAGES[$stage['name']][0] ?? null,
+                        'per_space' => self::CLIENT_APPROVAL_STAGES[$stage['name']][1] ?? false,
                     ]);
 
                     foreach ($stage['questions'] ?? [] as $questionIndex => $question) {

@@ -20,6 +20,9 @@ class ProjectSubPhase extends Model
         'description',
         'weight',
         'order_index',
+        'requires_client_approval',
+        'free_revisions',
+        'per_space',
         'start_date',
         'duration_days',
         'expected_end_date',
@@ -36,6 +39,9 @@ class ProjectSubPhase extends Model
     protected $casts = [
         'weight' => 'decimal:2',
         'order_index' => 'integer',
+        'requires_client_approval' => 'boolean',
+        'free_revisions' => 'integer',
+        'per_space' => 'boolean',
         'duration_days' => 'integer',
         'start_date' => 'date',
         'expected_end_date' => 'date',
@@ -62,6 +68,17 @@ class ProjectSubPhase extends Model
                 throw BusinessRuleException::locked(
                     "المرحلة [{$subPhase->name}] مقفولة: لازم [{$blocker->name}] تتعتمد الأول."
                 );
+            }
+
+            // A stage the client approves is approved through its deliverables, all of them.
+            if ($subPhase->status === 'approved' && $subPhase->requires_client_approval) {
+                $deliverables = $subPhase->deliverables()->get();
+
+                if ($deliverables->isEmpty() || $deliverables->contains(fn ($d) => $d->status !== \App\Enums\DeliverableStatus::Approved)) {
+                    throw BusinessRuleException::locked(
+                        "المرحلة [{$subPhase->name}] بتتعتمد بموافقة العميل على كل تسليماتها."
+                    );
+                }
             }
 
             // A stage with a payment milestone waits for it, unless someone allowed it in writing.
@@ -117,6 +134,11 @@ class ProjectSubPhase extends Model
         }
 
         return $locks;
+    }
+
+    public function deliverables()
+    {
+        return $this->hasMany(DesignDeliverable::class)->orderBy('sort_order')->orderBy('id');
     }
 
     public function paymentMilestones()

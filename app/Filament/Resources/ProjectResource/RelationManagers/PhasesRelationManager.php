@@ -313,8 +313,9 @@ class PhasesRelationManager extends RelationManager
                             $subComponents[] = Forms\Components\Toggle::make("approve_{$subPhase->id}")
                                 ->label("اعتماد هذا البند فوراً واحتسابه في نسبة إنجاز المشروع")
                                 ->default($subPhase->status === 'approved')
-                                ->disabled(isset($locks[$subPhase->id]) || isset($paymentLocks[$subPhase->id]))
+                                ->disabled(isset($locks[$subPhase->id]) || isset($paymentLocks[$subPhase->id]) || $subPhase->requires_client_approval)
                                 ->helperText(match (true) {
+                                    $subPhase->requires_client_approval => '👤 بتتعتمد بموافقة العميل على تسليماتها (تاب تسليمات التصميم)',
                                     isset($locks[$subPhase->id]) => "🔒 مقفولة لحد ما [{$locks[$subPhase->id]->name}] تتعتمد",
                                     isset($paymentLocks[$subPhase->id]) => "💰 مستنية تحصيل [{$paymentLocks[$subPhase->id]->title}]",
                                     default => null,
@@ -340,6 +341,7 @@ class PhasesRelationManager extends RelationManager
                                 }
 
                                 $isApproved = !empty($data["approve_{$subPhase->id}"])
+                                    && ! $subPhase->requires_client_approval
                                     && auth()->user()?->can('approve_subphases');
                                 $notes = $data["notes_{$subPhase->id}"] ?? null;
 

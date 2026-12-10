@@ -14,11 +14,17 @@ class SubPhaseTemplate extends Model
         'duration_days',
         'action_type',
         'order_index',
+        'requires_client_approval',
+        'free_revisions',
+        'per_space',
     ];
 
     protected $casts = [
         'default_weight' => 'decimal:2',
         'order_index' => 'integer',
+        'requires_client_approval' => 'boolean',
+        'free_revisions' => 'integer',
+        'per_space' => 'boolean',
         'duration_days' => 'integer',
     ];
 

@@ -80,6 +80,21 @@ class PhasesRelationManager extends RelationManager
                                             ->default('question_checklist')
                                             ->required(),
                                     ]),
+                                Forms\Components\Grid::make(3)
+                                    ->schema([
+                                        Forms\Components\Toggle::make('requires_client_approval')
+                                            ->label('بتتعتمد بموافقة العميل من البوابة')
+                                            ->live(),
+                                        Forms\Components\Toggle::make('per_space')
+                                            ->label('تسليم لكل فراغ (زي الـ 3D)')
+                                            ->visible(fn (Forms\Get $get) => (bool) $get('requires_client_approval')),
+                                        Forms\Components\TextInput::make('free_revisions')
+                                            ->label('التعديلات المجانية')
+                                            ->helperText('فاضي = من غير حد')
+                                            ->numeric()
+                                            ->minValue(0)
+                                            ->visible(fn (Forms\Get $get) => (bool) $get('requires_client_approval')),
+                                    ]),
                                 Forms\Components\Textarea::make('description')
                                     ->label('شرح تفصيلي للبند')
                                     ->rows(2),

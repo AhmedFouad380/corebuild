@@ -388,7 +388,7 @@ class SubPhasesRelationManager extends RelationManager
                             ->success()
                             ->send();
                     })
-                    ->visible(fn (ProjectSubPhase $record) => $record->status !== 'approved' && ! $this->isHeldBack($record))
+                    ->visible(fn (ProjectSubPhase $record) => $record->status !== 'approved' && ! $this->isHeldBack($record) && ! $record->requires_client_approval)
                     ->after(fn () => $this->resetLocks()),
 
                 // 3. زر رفض البند

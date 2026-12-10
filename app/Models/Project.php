@@ -124,6 +124,11 @@ class Project extends Model
         return $this->hasMany(ProjectPhase::class)->orderBy('order_index');
     }
 
+    public function designDeliverables()
+    {
+        return $this->hasMany(DesignDeliverable::class);
+    }
+
     public function paymentMilestones()
     {
         return $this->hasMany(ProjectPaymentMilestone::class)->orderBy('sort_order')->orderBy('id');
