@@ -68,6 +68,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'manage_design_deliverables',
                 'approve_takeoff_site', 'approve_takeoff_office',
                 'manage_project_schedule',
+                'create_material_requests', 'approve_material_requests', 'manage_purchase_orders', 'receive_purchase_orders',
             ],
             // مهندس موقع
             'supervisor' => [
@@ -80,12 +81,14 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_work_items', 'view_project_items',
                 'view_craftsman_assignments',
                 'approve_takeoff_site',
+                'create_material_requests', 'receive_purchase_orders',
             ],
             // فني تنفيذ
             'worker' => [
                 'view_projects',
                 'view_phases', 'submit_subphases',
                 'create_expenses',
+                'create_material_requests',
             ],
             // عميل: بوابة العملاء فقط على /client (انظر User::canAccessPanel)
             'client' => [
@@ -170,6 +173,12 @@ class RolesAndPermissionsSeeder extends Seeder
                 'manage_craftsmen' => 'إضافة وتعديل بيانات الصنايعية ومصنعياتهم',
                 'view_work_items' => 'استعراض كتالوج البنود ومعدلات استهلاكها وتكلفتها',
                 'manage_work_items' => 'إضافة وتعديل بنود الكتالوج ومعدلات الاستهلاك والمصنعية',
+            ],
+            'طلبات التوريد وأوامر الشراء' => [
+                'create_material_requests' => 'عمل طلب توريد خامات من الموقع وإرساله للاعتماد',
+                'approve_material_requests' => 'اعتماد طلبات التوريد أو رفضها (وتجاوز الكمية المقدرة بسبب مكتوب)',
+                'manage_purchase_orders' => 'عمل أوامر الشراء للموردين وإرسالها وإلغاؤها',
+                'receive_purchase_orders' => 'تسجيل استلام الخامات في الموقع بالصور',
             ],
             'الموظفين والأدوار والصلاحيات' => [
                 'view_users' => 'استعراض فريق العمل والموظفين',

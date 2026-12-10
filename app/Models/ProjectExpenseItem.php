@@ -18,6 +18,7 @@ class ProjectExpenseItem extends Model
 {
     protected $fillable = [
         'budget_line_id',
+        'purchase_order_item_id',
         'project_expense_id',
         'material_id',
         'description',
@@ -57,6 +58,13 @@ class ProjectExpenseItem extends Model
                 && ! BudgetLine::whereKey($item->budget_line_id)->where('project_id', $item->expense?->project_id)->exists()) {
                 throw BusinessRuleException::locked('بند الميزانية المختار مش تبع مشروع الفاتورة.');
             }
+
+            if ($item->purchase_order_item_id && $item->isDirty('purchase_order_item_id')
+                && ! PurchaseOrderItem::whereKey($item->purchase_order_item_id)
+                    ->whereHas('order', fn ($query) => $query->where('project_id', $item->expense?->project_id))
+                    ->exists()) {
+                throw BusinessRuleException::locked('سطر أمر الشراء المختار مش تبع مشروع الفاتورة.');
+            }
         });
 
         static::saved(fn (ProjectExpenseItem $item) => $item->expense?->syncInvoicePrices());
@@ -69,6 +77,11 @@ class ProjectExpenseItem extends Model
     public static function lineTotal(mixed $quantity, mixed $unitPrice): float
     {
         return round((float) $quantity * (float) $unitPrice, 2);
+    }
+
+    public function purchaseOrderItem(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrderItem::class);
     }
 
     public function expense(): BelongsTo

@@ -141,6 +141,16 @@ class Project extends Model
         return $this->hasMany(ProjectPaymentMilestone::class)->orderBy('sort_order')->orderBy('id');
     }
 
+    public function materialRequests()
+    {
+        return $this->hasMany(MaterialRequest::class);
+    }
+
+    public function purchaseOrders()
+    {
+        return $this->hasMany(PurchaseOrder::class);
+    }
+
     public function subPhases()
     {
         return $this->hasManyThrough(ProjectSubPhase::class, ProjectPhase::class);

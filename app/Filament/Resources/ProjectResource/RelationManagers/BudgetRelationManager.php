@@ -46,7 +46,7 @@ class BudgetRelationManager extends RelationManager
     private function figures(BudgetLine $line): array
     {
         return $this->summary()['lines']->first(fn (array $row) => $row['line']->id === $line->id)
-            ?? app(ProjectBudgetService::class)->lineFigures($line, ['total' => 0.0, 'materials' => 0.0, 'other' => 0.0]);
+            ?? app(ProjectBudgetService::class)->lineFigures($line, ['total' => 0.0, 'materials' => 0.0, 'other' => 0.0], 0.0);
     }
 
     public function table(Table $table): Table
@@ -89,6 +89,12 @@ class BudgetRelationManager extends RelationManager
 
                         return $f['actual'] > 0 ? 'خامات '.number_format($f['actual_materials'], 0).' · أخرى '.number_format($f['actual_other'], 0) : null;
                     }),
+                Tables\Columns\TextColumn::make('committed')
+                    ->label('ملتزم بيه')
+                    ->tooltip('أوامر شراء اتبعتت للمورد ولسه فاتورتها ما اتعتمدتش')
+                    ->state(fn (BudgetLine $record) => $this->figures($record)['committed'])
+                    ->formatStateUsing(fn ($state) => (float) $state > 0 ? $money($state) : '—')
+                    ->color('primary'),
                 Tables\Columns\TextColumn::make('remaining')
                     ->label('المتبقي')
                     ->state(fn (BudgetLine $record) => $this->figures($record)['remaining'])

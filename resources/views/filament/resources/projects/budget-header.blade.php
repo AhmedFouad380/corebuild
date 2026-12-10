@@ -24,6 +24,12 @@
             <div style="{{ $label }}">المصروف الفعلي</div>
             <div style="{{ $value }}color:{{ $color }};">{{ $money($totals['spent']) }} <span style="font-size:12px;opacity:.6;">({{ $percent ?? 0 }}%)</span></div>
         </div>
+        @if ($totals['committed'] > 0)
+            <div style="{{ $tile }}">
+                <div style="{{ $label }}">ملتزم بيه (أوامر شراء لسه من غير فاتورة)</div>
+                <div style="{{ $value }}color:#6366f1;">{{ $money($totals['committed']) }}</div>
+            </div>
+        @endif
         <div style="{{ $tile }}">
             <div style="{{ $label }}">المتبقي من الميزانية</div>
             <div style="{{ $value }}color:{{ $totals['remaining'] < 0 ? '#ef4444' : 'inherit' }};">{{ $money($totals['remaining']) }}</div>

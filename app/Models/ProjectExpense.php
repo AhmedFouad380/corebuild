@@ -32,6 +32,7 @@ class ProjectExpense extends Model
         'description',
         'vendor_name',
         'supplier_id',
+        'purchase_order_id',
         'craftsman_id',
         'invoice_number',
         'expense_date',
@@ -100,6 +101,11 @@ class ProjectExpense extends Model
         });
 
         static::saving(function ($expense) {
+            if ($expense->purchase_order_id && $expense->isDirty(['purchase_order_id', 'project_id'])
+                && ! PurchaseOrder::whereKey($expense->purchase_order_id)->where('project_id', $expense->project_id)->exists()) {
+                throw BusinessRuleException::locked('أمر الشراء المختار مش تبع مشروع الفاتورة.');
+            }
+
             if ($expense->budget_line_id && $expense->isDirty(['budget_line_id', 'project_id'])
                 && ! BudgetLine::whereKey($expense->budget_line_id)->where('project_id', $expense->project_id)->exists()) {
                 throw BusinessRuleException::locked('بند الميزانية المختار مش تبع مشروع الفاتورة.');
@@ -314,6 +320,11 @@ class ProjectExpense extends Model
             receiptFile: $this->invoice_receipt_file,
             createdBy: $this->approved_by ?? $this->created_by,
         );
+    }
+
+    public function purchaseOrder()
+    {
+        return $this->belongsTo(PurchaseOrder::class);
     }
 
     public function budgetLine()

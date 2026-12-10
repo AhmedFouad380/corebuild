@@ -11,9 +11,11 @@ use App\Filament\Resources\ProjectResource\RelationManagers\DesignDeliverablesRe
 use App\Filament\Resources\ProjectResource\RelationManagers\DrawingAnalysesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\EstimatesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\MaterialRequestsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\PaymentMilestonesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectItemsRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\PurchaseOrdersRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ScheduleRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\SubPhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\TakeoffSpacesRelationManager;
@@ -474,6 +476,8 @@ class ProjectResource extends Resource
             EstimatesRelationManager::class,
             ScheduleRelationManager::class,
             BudgetRelationManager::class,
+            MaterialRequestsRelationManager::class,
+            PurchaseOrdersRelationManager::class,
             CraftsmanAssignmentsRelationManager::class,
             SubPhasesRelationManager::class,
             PhasesRelationManager::class,

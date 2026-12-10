@@ -6,7 +6,10 @@ use App\Models\BudgetLine;
 use App\Models\Estimate;
 use App\Models\Project;
 use App\Models\ProjectExpense;
+use App\Models\MaterialRequest;
+use App\Models\MaterialRequestItem;
 use App\Models\ProjectExpenseItem;
+use App\Models\PurchaseOrderItem;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -17,6 +20,9 @@ use Illuminate\Support\Facades\DB;
  * Actual spend of a line = approved invoice lines pointing at it (or at nothing, on an
  * expense that points at it) + approved expenses without invoice lines that point at it.
  * Spending on nothing lands in the "unassigned" bucket.
+ *
+ * Committed money of a line = purchase orders sent for it and not invoiced yet (approved
+ * invoices). The line's remaining amount is budget − actual − committed.
  */
 class ProjectBudgetService
 {
@@ -66,15 +72,16 @@ class ProjectBudgetService
                 $target = $line->project_item_id ? ($newByProjectItem[$line->project_item_id] ?? null) : null;
 
                 if ($target) {
-                    ProjectExpense::withTrashed()->where('budget_line_id', $line->id)->update(['budget_line_id' => $target]);
-                    ProjectExpenseItem::where('budget_line_id', $line->id)->update(['budget_line_id' => $target]);
+                    foreach ($this->lineReferences() as $query) {
+                        $query()->where('budget_line_id', $line->id)->update(['budget_line_id' => $target]);
+                    }
                     $line->delete();
 
                     continue;
                 }
 
-                $hasSpending = ProjectExpense::withTrashed()->where('budget_line_id', $line->id)->exists()
-                    || ProjectExpenseItem::where('budget_line_id', $line->id)->exists();
+                $hasSpending = collect($this->lineReferences())
+                    ->contains(fn (\Closure $query) => $query()->where('budget_line_id', $line->id)->exists());
 
                 if (! $hasSpending) {
                     $line->delete();
@@ -101,6 +108,40 @@ class ProjectBudgetService
                 'budget_locked_at' => now(),
             ])->saveQuietly();
         });
+    }
+
+    /**
+     * Everything that points at a budget line and must follow it to a newer estimate version.
+     *
+     * @return list<\Closure(): \Illuminate\Database\Eloquent\Builder>
+     */
+    private function lineReferences(): array
+    {
+        return [
+            fn () => ProjectExpense::withTrashed(),
+            fn () => ProjectExpenseItem::query(),
+            fn () => MaterialRequest::query(),
+            fn () => MaterialRequestItem::query(),
+            fn () => PurchaseOrderItem::query(),
+        ];
+    }
+
+    /**
+     * Money held by purchase orders and not invoiced yet, per budget line id ('' = none).
+     *
+     * @return Collection<string, float>
+     */
+    public function committed(Project $project): Collection
+    {
+        return PurchaseOrderItem::query()
+            ->with('order')
+            ->whereHas('order', fn ($query) => $query->where('project_id', $project->id)->where('status', '!=', 'draft'))
+            ->withSum(['expenseItems as approved_invoiced_quantity' => fn ($query) => $query
+                ->whereHas('expense', fn ($expense) => $expense->where('status', 'approved'))], 'quantity')
+            ->get()
+            ->groupBy(fn (PurchaseOrderItem $item) => (string) ($item->budget_line_id ?? ''))
+            ->map(fn (Collection $items) => round($items->sum(fn (PurchaseOrderItem $item) => $item->committedAmount((float) $item->approved_invoiced_quantity)), 2))
+            ->filter(fn (float $amount) => $amount > 0);
     }
 
     /**
@@ -155,15 +196,17 @@ class ProjectBudgetService
     public function summary(Project $project): array
     {
         $actuals = $this->actuals($project);
+        $committed = $this->committed($project);
         $empty = ['total' => 0.0, 'materials' => 0.0, 'other' => 0.0];
 
         $lines = $project->budgetLines()->with(['craftsman', 'subPhase'])->get()
-            ->map(fn (BudgetLine $line) => $this->lineFigures($line, $actuals->get((string) $line->id, $empty)));
+            ->map(fn (BudgetLine $line) => $this->lineFigures($line, $actuals->get((string) $line->id, $empty), $committed->get((string) $line->id, 0.0)));
 
         $budget = (float) $project->budget_total;
         $contingency = (float) $project->contingency_total;
         $unassigned = $actuals->get('', $empty)['total'];
         $spent = round($lines->sum('actual') + $unassigned, 2);
+        $committedTotal = round($committed->sum(), 2);
         $overruns = round($lines->sum(fn (array $line) => max(0, $line['actual'] - $line['budget'])), 2);
 
         return [
@@ -174,7 +217,8 @@ class ProjectBudgetService
                 'ceiling' => round($budget + $contingency, 2),
                 'spent' => $spent,
                 'unassigned' => $unassigned,
-                'remaining' => round($budget - $spent, 2),
+                'committed' => $committedTotal,
+                'remaining' => round($budget - $spent - $committedTotal, 2),
                 'percent' => $budget > 0 ? round($spent / $budget * 100, 1) : null,
                 // Line overruns are what the reserve is for; unassigned spend is not counted.
                 'contingency_used' => round(min($contingency, $overruns), 2),
@@ -186,14 +230,17 @@ class ProjectBudgetService
     }
 
     /**
+     * The status counts committed money too: an order already sent will be spent.
+     *
      * @param  array{total: float, materials: float, other: float}  $actual
      */
-    public function lineFigures(BudgetLine $line, array $actual): array
+    public function lineFigures(BudgetLine $line, array $actual, float $committed = 0.0): array
     {
         $budget = (float) $line->cost_budget;
         $ceiling = $budget + (float) $line->contingency_budget;
         $spent = $actual['total'];
         $percent = $budget > 0 ? round($spent / $budget * 100, 1) : ($spent > 0 ? null : 0.0);
+        $forecast = $spent + $committed;
 
         return [
             'line' => $line,
@@ -202,12 +249,13 @@ class ProjectBudgetService
             'actual' => $spent,
             'actual_materials' => $actual['materials'],
             'actual_other' => $actual['other'],
-            'remaining' => round($budget - $spent, 2),
+            'committed' => $committed,
+            'remaining' => round($budget - $spent - $committed, 2),
             'percent' => $percent,
             'status' => match (true) {
-                $spent > $ceiling => 'over_reserve',
-                $spent > $budget => 'over',
-                $budget > 0 && $spent >= $budget * self::WARNING_PERCENT / 100 => 'warning',
+                $forecast > $ceiling + 0.005 => 'over_reserve',
+                $forecast > $budget + 0.005 => 'over',
+                $budget > 0 && $forecast >= $budget * self::WARNING_PERCENT / 100 => 'warning',
                 default => 'ok',
             },
         ];
@@ -231,10 +279,11 @@ class ProjectBudgetService
         }
 
         $actuals = $this->actuals($project);
+        $committed = $this->committed($project);
 
         return $project->budgetLines()->get()
-            ->mapWithKeys(function (BudgetLine $line) use ($actuals) {
-                $remaining = (float) $line->cost_budget - ($actuals->get((string) $line->id)['total'] ?? 0);
+            ->mapWithKeys(function (BudgetLine $line) use ($actuals, $committed) {
+                $remaining = (float) $line->cost_budget - ($actuals->get((string) $line->id)['total'] ?? 0) - $committed->get((string) $line->id, 0.0);
 
                 return [$line->id => $line->name.' — متبقي '.number_format($remaining, 0)];
             })
