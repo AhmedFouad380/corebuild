@@ -16,9 +16,10 @@ class ProjectsOverviewWidget extends BaseWidget
 {
     protected static ?string $pollingInterval = null;
 
+    // Filament only lays out 1-4 columns (anything else stacks every stat on its own row).
     protected function getColumns(): int
     {
-        return auth()->user()?->canSeeProjectFinancials() ? 5 : 4;
+        return max(2, min(4, count($this->getCachedStats())));
     }
 
     protected function getStats(): array
@@ -37,17 +38,13 @@ class ProjectsOverviewWidget extends BaseWidget
 
         $stats = [
             Stat::make('مشاريع شغالة', $running)
-                ->description($planned.' لسه مابدأتش')
+                ->description($planned.' لسه مابدأتش · '.$dueSoon.' تسليم خلال 30 يوم')
                 ->descriptionIcon('heroicon-m-clock')
                 ->color('info'),
             Stat::make('مشاريع متأخرة', $delayed)
                 ->description($delayed ? 'فاتت ميعاد التسليم أو فيها بنود متأخرة' : 'كله ماشي في ميعاده')
                 ->descriptionIcon($delayed ? 'heroicon-m-exclamation-triangle' : 'heroicon-m-check-circle')
                 ->color($delayed ? 'danger' : 'success'),
-            Stat::make('تسليمات خلال 30 يوم', $dueSoon)
-                ->descriptionIcon('heroicon-m-flag')
-                ->description('مشاريع ميعاد تسليمها قرب')
-                ->color($dueSoon ? 'warning' : 'gray'),
         ];
 
         if ($user?->can('view_craftsman_assignments')) {

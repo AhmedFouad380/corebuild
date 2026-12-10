@@ -189,8 +189,8 @@ class ProjectResource extends Resource
                 ]))
             ->contentGrid([
                 'default' => 1,
-                'lg' => 2,
-                '2xl' => 3,
+                'md' => 2,
+                'xl' => 3,
             ])
             ->paginated([12, 24, 48, 'all'])
             ->defaultPaginationPageOption(12)
