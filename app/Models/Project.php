@@ -138,6 +138,11 @@ class Project extends Model
         return $this->hasMany(CraftsmanAssignment::class)->orderBy('start_date')->orderBy('id');
     }
 
+    public function takeoffSpaces()
+    {
+        return $this->hasMany(TakeoffSpace::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     public function budgetLines()
     {
         return $this->hasMany(BudgetLine::class)->orderBy('sort_order')->orderBy('id');

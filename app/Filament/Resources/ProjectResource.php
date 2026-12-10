@@ -12,6 +12,7 @@ use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationMana
 use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectItemsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\SubPhasesRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\TakeoffSpacesRelationManager;
 use App\Models\Contract;
 use App\Models\Project;
 use App\Models\ProjectTemplate;
@@ -429,6 +430,7 @@ class ProjectResource extends Resource
     public static function getRelations(): array
     {
         return [
+            TakeoffSpacesRelationManager::class,
             ProjectItemsRelationManager::class,
             EstimatesRelationManager::class,
             BudgetRelationManager::class,

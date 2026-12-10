@@ -1,0 +1,109 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\TakeoffSpaceType;
+use App\Exceptions\BusinessRuleException;
+use App\Models\Concerns\BelongsToVisibleProject;
+use App\Support\TakeoffCalculator;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * A space of the takeoff form (a room, a corridor, or "general" for project-wide lines):
+ * its dimensions, the finishes of its surfaces (items) and its doors and windows (openings).
+ * `count` repeats identical spaces; every quantity is multiplied by it.
+ */
+class TakeoffSpace extends Model
+{
+    use BelongsToVisibleProject;
+
+    protected $fillable = [
+        'project_id',
+        'name',
+        'type',
+        'count',
+        'length',
+        'width',
+        'height',
+        'area',
+        'perimeter',
+        'source',
+        'notes',
+        'sort_order',
+    ];
+
+    protected $casts = [
+        'type' => TakeoffSpaceType::class,
+        'count' => 'integer',
+        'length' => 'decimal:2',
+        'width' => 'decimal:2',
+        'height' => 'decimal:2',
+        'area' => 'decimal:2',
+        'perimeter' => 'decimal:2',
+    ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (TakeoffSpace $space) {
+            foreach (['length', 'width', 'height', 'area', 'perimeter'] as $field) {
+                if ($space->{$field} !== null && (float) $space->{$field} < 0) {
+                    throw BusinessRuleException::locked('أبعاد الأوضة لا يمكن أن تكون سالبة.');
+                }
+            }
+
+            if ((int) $space->count < 1) {
+                $space->count = 1;
+            }
+        });
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(TakeoffSpaceItem::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function openings(): HasMany
+    {
+        return $this->hasMany(TakeoffOpening::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /** Doors entered in a neighbouring space that open into this one. */
+    public function sharedOpenings(): HasMany
+    {
+        return $this->hasMany(TakeoffOpening::class, 'other_space_id');
+    }
+
+    /** Floor area of one instance of the space. */
+    public function floorArea(): float
+    {
+        return TakeoffCalculator::floorArea($this->attributesForCalculator());
+    }
+
+    /** Perimeter of one instance of the space. */
+    public function perimeterLength(): float
+    {
+        return TakeoffCalculator::perimeter($this->attributesForCalculator());
+    }
+
+    /**
+     * @return array{length: mixed, width: mixed, height: mixed, area: mixed, perimeter: mixed, count: int}
+     */
+    public function attributesForCalculator(): array
+    {
+        return [
+            'length' => $this->length,
+            'width' => $this->width,
+            'height' => $this->height,
+            'area' => $this->area,
+            'perimeter' => $this->perimeter,
+            'count' => (int) $this->count,
+        ];
+    }
+}
