@@ -1,0 +1,255 @@
+<?php
+
+namespace App\Models;
+
+use App\Traits\LogsProjectActivity;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class ProjectSubPhase extends Model
+{
+    use SoftDeletes, LogsProjectActivity;
+
+    protected $fillable = [
+        'project_phase_id',
+        'assigned_to',
+        'name',
+        'description',
+        'weight',
+        'order_index',
+        'start_date',
+        'duration_days',
+        'expected_end_date',
+        'actual_end_date',
+        'action_type',
+        'status',
+        'is_completed',
+        'submitted_at',
+        'approved_by',
+        'approved_at',
+        'rejection_reason',
+    ];
+
+    protected $casts = [
+        'weight' => 'decimal:2',
+        'order_index' => 'integer',
+        'duration_days' => 'integer',
+        'start_date' => 'date',
+        'expected_end_date' => 'date',
+        'actual_end_date' => 'date',
+        'is_completed' => 'boolean',
+        'submitted_at' => 'datetime',
+        'approved_at' => 'datetime',
+    ];
+
+    /**
+     * Sub-phases a user may see inside a project. Users with view_all_subphases see every
+     * sub-phase; others (workers) only see those assigned to them, or in a phase they
+     * supervise. Project-level visibility is checked separately (Project::scopeVisibleTo).
+     */
+    public function scopeVisibleTo(Builder $query, ?User $user): Builder
+    {
+        if ($user === null || $user->can('view_all_subphases')) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $query) use ($user) {
+            $query->where($this->qualifyColumn('assigned_to'), $user->id)
+                ->orWhereHas('phase', fn (Builder $phase) => $phase->where('supervisor_id', $user->id));
+        });
+    }
+
+    public function isVisibleTo(User $user): bool
+    {
+        return $user->can('view_all_subphases')
+            || (int) $this->assigned_to === $user->id
+            || (int) $this->phase?->supervisor_id === $user->id;
+    }
+
+    public function phase()
+    {
+        return $this->belongsTo(ProjectPhase::class, 'project_phase_id');
+    }
+
+    public function assignedUser()
+    {
+        return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    public function approver()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function questions()
+    {
+        return $this->hasMany(ProjectSubPhaseQuestion::class)->orderBy('order_index');
+    }
+
+    public function submissions()
+    {
+        return $this->hasMany(SubPhaseSubmission::class)->latest();
+    }
+
+    public function latestSubmission()
+    {
+        return $this->hasOne(SubPhaseSubmission::class)->latestOfMany();
+    }
+
+    /**
+     * Mark as approved and recalculate
+     */
+    public function markAsApproved(int $approverId): void
+    {
+        $this->update([
+            'status' => 'approved',
+            'is_completed' => true,
+            'approved_by' => $approverId,
+            'approved_at' => now(),
+            'rejection_reason' => null,
+        ]);
+
+        $this->phase->recalculateProgress();
+
+        \App\Services\ProjectActivityLogger::log(
+            projectId: $this->phase->project_id,
+            eventType: 'approved',
+            title: "اعتماد البند التنفيذي: {$this->name}",
+            description: "تم اعتماد البند بنجاح من قبل المشرف، واحتساب وزنه ({$this->weight}%) في تقدم المرحلة والمشروع.",
+            properties: [
+                'sub_phase_id' => $this->id,
+                'sub_phase_name' => $this->name,
+                'phase_name' => $this->phase->name,
+                'weight' => $this->weight,
+            ],
+            userId: $approverId
+        );
+    }
+
+    /**
+     * Start work on this sub-phase
+     */
+    public function startWork(string $startDate, int $durationDays, ?int $assignedTo = null, ?int $userId = null): void
+    {
+        $start = \Illuminate\Support\Carbon::parse($startDate);
+        $expectedEnd = (clone $start)->addDays($durationDays);
+
+        $updateData = [
+            'status' => 'in_progress',
+            'start_date' => $start->toDateString(),
+            'duration_days' => $durationDays,
+            'expected_end_date' => $expectedEnd->toDateString(),
+        ];
+
+        if ($assignedTo) {
+            $updateData['assigned_to'] = $assignedTo;
+        }
+
+        $this->update($updateData);
+
+        // Update main phase status if pending
+        if ($this->phase && $this->phase->status === 'pending') {
+            $this->phase->update([
+                'status' => 'in_progress',
+                'start_date' => $this->phase->start_date ?: $start->toDateString(),
+            ]);
+        }
+
+        // Update project status if planned
+        if ($this->phase?->project && $this->phase->project->status === 'planned') {
+            $this->phase->project->update([
+                'status' => 'in_progress',
+                'start_date' => $this->phase->project->start_date ?: $start->toDateString(),
+            ]);
+        }
+
+        \App\Services\ProjectActivityLogger::log(
+            projectId: $this->phase->project_id,
+            eventType: 'update',
+            title: "بدء العمل على بند: {$this->name}",
+            description: "تم بدء التنفيذ بتاريخ {$start->format('Y-m-d')} بمدة محددة ({$durationDays} أيام) وموعد تسليم متوقع: {$expectedEnd->format('Y-m-d')}.",
+            properties: [
+                'sub_phase_id' => $this->id,
+                'sub_phase_name' => $this->name,
+                'start_date' => $start->toDateString(),
+                'duration_days' => $durationDays,
+                'expected_end_date' => $expectedEnd->toDateString(),
+            ],
+            userId: $userId ?? auth()->id()
+        );
+    }
+
+    /**
+     * Calculate live schedule/delay status
+     */
+    public function getScheduleStatus(): array
+    {
+        if ($this->status === 'approved' || $this->is_completed) {
+            $isDelayedOnApproval = $this->expected_end_date && $this->approved_at && $this->approved_at->isAfter($this->expected_end_date->endOfDay());
+            return [
+                'code' => 'completed',
+                'label' => $isDelayedOnApproval ? '✅ مكتمل (بتأخير)' : '✅ مكتمل في الموعد',
+                'badge' => $isDelayedOnApproval ? 'مكتمل بعد الموعد' : 'مكتمل في الموعد',
+                'color' => $isDelayedOnApproval ? 'warning' : 'success',
+                'is_delayed' => false,
+            ];
+        }
+
+        if ($this->status === 'in_progress' || $this->status === 'submitted') {
+            if (!$this->expected_end_date) {
+                return [
+                    'code' => 'in_progress',
+                    'label' => '🔨 جاري العمل',
+                    'badge' => 'قيد التنفيذ',
+                    'color' => 'info',
+                    'is_delayed' => false,
+                ];
+            }
+
+            $today = \Illuminate\Support\Carbon::today();
+            $expected = $this->expected_end_date;
+
+            if ($today->isAfter($expected)) {
+                $days = $today->diffInDays($expected);
+                return [
+                    'code' => 'delayed',
+                    'label' => "🔴 متأخر {$days} يوم",
+                    'badge' => "متأخر {$days} يوم عن الموعد",
+                    'color' => 'danger',
+                    'is_delayed' => true,
+                    'delayed_days' => $days,
+                ];
+            }
+
+            if ($today->equalTo($expected)) {
+                return [
+                    'code' => 'due_today',
+                    'label' => '⚠️ موعد التسليم اليوم',
+                    'badge' => 'يجب التسليم اليوم',
+                    'color' => 'warning',
+                    'is_delayed' => false,
+                ];
+            }
+
+            $daysLeft = $today->diffInDays($expected);
+            return [
+                'code' => 'on_track',
+                'label' => "🟢 متبقي {$daysLeft} يوم",
+                'badge' => "متبقي {$daysLeft} يوم",
+                'color' => 'success',
+                'is_delayed' => false,
+                'days_left' => $daysLeft,
+            ];
+        }
+
+        return [
+            'code' => 'pending',
+            'label' => '⚪ لم يبدأ بعد',
+            'badge' => 'لم يبدأ',
+            'color' => 'gray',
+            'is_delayed' => false,
+        ];
+    }
+}
+

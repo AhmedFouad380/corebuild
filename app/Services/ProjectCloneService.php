@@ -1,0 +1,72 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Project;
+use App\Models\ProjectPhase;
+use App\Models\ProjectSubPhase;
+use App\Models\ProjectSubPhaseQuestion;
+use App\Models\ProjectTemplate;
+use Illuminate\Support\Facades\DB;
+
+class ProjectCloneService
+{
+    /**
+     * Clone template phases, sub-phases, and questions to a given project.
+     */
+    public function cloneTemplateToProject(Project $project, ProjectTemplate $template): void
+    {
+        DB::transaction(function () use ($project, $template) {
+            $template->load(['phases.subPhases.questions']);
+
+            foreach ($template->phases as $phaseTemplate) {
+                $projectPhase = ProjectPhase::create([
+                    'project_id' => $project->id,
+                    'supervisor_id' => null, // Can be assigned later
+                    'name' => $phaseTemplate->name,
+                    'description' => $phaseTemplate->description,
+                    'weight' => $phaseTemplate->default_weight,
+                    'progress_percentage' => 0.00,
+                    'order_index' => $phaseTemplate->order_index,
+                    'status' => 'pending',
+                ]);
+
+                foreach ($phaseTemplate->subPhases as $subPhaseTemplate) {
+                    $projectSubPhase = ProjectSubPhase::create([
+                        'project_phase_id' => $projectPhase->id,
+                        'assigned_to' => null, // Can be assigned later
+                        'name' => $subPhaseTemplate->name,
+                        'description' => $subPhaseTemplate->description,
+                        'weight' => $subPhaseTemplate->default_weight,
+                        'order_index' => $subPhaseTemplate->order_index,
+                        'duration_days' => $subPhaseTemplate->duration_days ?? 3,
+                        'action_type' => $subPhaseTemplate->action_type,
+                        'status' => 'pending',
+                        'is_completed' => false,
+                    ]);
+
+                    foreach ($subPhaseTemplate->questions as $questionTemplate) {
+                        ProjectSubPhaseQuestion::create([
+                            'project_sub_phase_id' => $projectSubPhase->id,
+                            'question_text' => $questionTemplate->question_text,
+                            'question_type' => $questionTemplate->question_type,
+                            'options' => $questionTemplate->options,
+                            'requires_attachment' => $questionTemplate->requires_attachment,
+                            'attachment_instructions' => $questionTemplate->attachment_instructions,
+                            'is_required' => $questionTemplate->is_required,
+                            'order_index' => $questionTemplate->order_index,
+                        ]);
+                    }
+                }
+            }
+
+            // Log activity
+            $project->activityLogs()->create([
+                'user_id' => auth()->id(),
+                'event_type' => 'template_cloned',
+                'title' => 'تم إنشاء شجرة المراحل من القالب',
+                'description' => "تم استنساخ شجرة المراحل والأسئلة بنجاح من قالب: {$template->name}",
+            ]);
+        });
+    }
+}

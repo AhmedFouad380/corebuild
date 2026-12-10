@@ -1,0 +1,433 @@
+<?php
+
+namespace App\Filament\Resources\ProjectResource\RelationManagers;
+
+use App\Models\ProjectSubPhase;
+use App\Models\SubPhaseSubmission;
+use App\Models\User;
+use Filament\Forms;
+use Filament\Forms\Form;
+use Filament\Notifications\Notification;
+use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Tables;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Builder;
+
+class SubPhasesRelationManager extends RelationManager
+{
+    protected static string $relationship = 'subPhases';
+    protected static ?string $title = 'بنود ومراحل التنفيذ الفردية (إنجاز واعتماد كل بند منفصل)';
+    protected static ?string $modelLabel = 'بند تنفيذي';
+    protected static ?string $pluralModelLabel = 'البنود التنفيذية الفردية';
+
+    public function form(Form $form): Form
+    {
+        return $form
+            ->schema([
+                Forms\Components\TextInput::make('name')
+                    ->label('اسم البند الداخلي')
+                    ->required(),
+                Forms\Components\Select::make('assigned_to')
+                    ->label('الفني / الموظف المكلف')
+                    ->options(User::pluck('name', 'id'))
+                    ->searchable()
+                    ->nullable(),
+                Forms\Components\TextInput::make('weight')
+                    ->label('الوزن من المرحلة (%)')
+                    ->numeric()
+                    ->suffix('%')
+                    ->required(),
+            ]);
+    }
+
+    public function table(Table $table): Table
+    {
+        return $table
+            // Workers only see the sub-phases assigned to them (ProjectSubPhase::scopeVisibleTo).
+            ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user()))
+            ->recordTitleAttribute('name')
+            ->columns([
+                Tables\Columns\TextColumn::make('phase.name')
+                    ->label('المرحلة الرئيسية')
+                    ->badge()
+                    ->color('primary')
+                    ->searchable(),
+                Tables\Columns\TextColumn::make('name')
+                    ->label('اسم البند الداخلي')
+                    ->weight('bold')
+                    ->searchable(),
+                Tables\Columns\TextColumn::make('assignedUser.name')
+                    ->label('المكلف بالتنفيذ')
+                    ->icon('heroicon-m-user')
+                    ->default('الجميع'),
+                Tables\Columns\TextColumn::make('weight')
+                    ->label('الوزن')
+                    ->suffix('%')
+                    ->badge()
+                    ->color('warning')
+                    ->sortable(),
+
+                Tables\Columns\TextColumn::make('start_date')
+                    ->label('تاريخ البدء')
+                    ->date('d M Y')
+                    ->placeholder('لم يبدأ')
+                    ->sortable(),
+
+                Tables\Columns\TextColumn::make('duration_days')
+                    ->label('المدة')
+                    ->suffix(' أيام')
+                    ->badge()
+                    ->color('gray')
+                    ->sortable(),
+
+                Tables\Columns\TextColumn::make('expected_end_date')
+                    ->label('التسليم المتوقع')
+                    ->date('d M Y')
+                    ->placeholder('غير محدد')
+                    ->sortable(),
+
+                Tables\Columns\TextColumn::make('schedule_status')
+                    ->label('الموقف الزمني')
+                    ->badge()
+                    ->getStateUsing(fn (ProjectSubPhase $record) => $record->getScheduleStatus()['label'])
+                    ->color(fn (ProjectSubPhase $record) => $record->getScheduleStatus()['color']),
+
+                Tables\Columns\TextColumn::make('status')
+                    ->label('حالة البند')
+                    ->badge()
+                    ->formatStateUsing(fn ($state) => match ($state) {
+                        'approved' => '✅ معتمد (100%)',
+                        'submitted' => '⏳ تم الرفع',
+                        'rejected' => '❌ مرفوض',
+                        'in_progress' => '🔨 جاري العمل',
+                        default => '⚪ لم يبدأ',
+                    })
+                    ->color(fn ($state) => match ($state) {
+                        'approved' => 'success',
+                        'submitted' => 'warning',
+                        'rejected' => 'danger',
+                        'in_progress' => 'info',
+                        default => 'gray',
+                    }),
+            ])
+            ->defaultSort('project_phase_id')
+            ->filters([
+                Tables\Filters\SelectFilter::make('status')
+                    ->label('حالة البند')
+                    ->options([
+                        'approved' => 'معتمد ومكتمل',
+                        'submitted' => 'بانتظار الاعتماد',
+                        'in_progress' => 'جاري العمل',
+                        'pending' => 'لم يبدأ',
+                        'rejected' => 'مرفوض',
+                    ]),
+                Tables\Filters\Filter::make('delayed_only')
+                    ->label('البنود المتأخرة عن موعدها فقط 🔴')
+                    ->query(fn ($query) => $query->whereIn('status', ['in_progress', 'submitted'])
+                        ->whereNotNull('expected_end_date')
+                        ->whereDate('expected_end_date', '<', now()->toDateString())),
+                Tables\Filters\SelectFilter::make('project_phase_id')
+                    ->label('المرحلة الرئيسية')
+                    ->relationship('phase', 'name'),
+            ])
+            ->actions([
+                // 0. بدء العمل على البند وتحديد المدة
+                Tables\Actions\Action::make('start_single_work')
+                    ->authorize(fn (): bool => (bool) auth()->user()?->can('edit_phases'))
+                    ->label('بدء العمل')
+                    ->icon('heroicon-m-play')
+                    ->color('warning')
+                    ->modalHeading(fn (ProjectSubPhase $record) => "بدء العمل على بند: {$record->name}")
+                    ->modalDescription('حدد تاريخ بدء التنفيذ الفعلي والمدة المتوقعة بالأيام لاحتساب موعد التسليم ومراقبة التأخير.')
+                    ->form(function (ProjectSubPhase $record) {
+                        return [
+                            Forms\Components\DatePicker::make('start_date')
+                                ->label('تاريخ بدء التنفيذ')
+                                ->default(now())
+                                ->required(),
+                            Forms\Components\TextInput::make('duration_days')
+                                ->label('مدة التنفيذ المحددة (بالأيام)')
+                                ->numeric()
+                                ->minValue(1)
+                                ->default($record->duration_days ?: 3)
+                                ->suffix('أيام')
+                                ->required(),
+                            Forms\Components\Select::make('assigned_to')
+                                ->label('الفني / المشرف المكلف')
+                                ->options(User::pluck('name', 'id'))
+                                ->default($record->assigned_to)
+                                ->searchable(),
+                        ];
+                    })
+                    ->action(function (ProjectSubPhase $record, array $data) {
+                        $record->startWork(
+                            startDate: $data['start_date'],
+                            durationDays: (int)$data['duration_days'],
+                            assignedTo: !empty($data['assigned_to']) ? (int)$data['assigned_to'] : null
+                        );
+
+                        Notification::make()
+                            ->title("تم بدء العمل على بند [{$record->name}] بنجاح")
+                            ->body("موعد التسليم المتوقع: " . \Illuminate\Support\Carbon::parse($record->expected_end_date)->format('Y-m-d'))
+                            ->success()
+                            ->send();
+                    })
+                    ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['pending', 'rejected'])),
+
+                // 1. تسجيل إنجاز هذا البند تحديداً ورفع الصور
+                Tables\Actions\Action::make('submit_single_work')
+                    ->authorize(fn (): bool => (bool) auth()->user()?->can('submit_subphases'))
+                    ->label('تسجيل إنجاز البند')
+                    ->icon('heroicon-m-clipboard-document-check')
+                    ->color('primary')
+                    ->modalHeading(fn (ProjectSubPhase $record) => "تسجيل إنجاز بند: {$record->name} (وزن: {$record->weight}%)")
+                    ->modalDescription('أجب على أسئلة الفحص المحددة لهذا البند وارفق صور الإثبات من الموقع.')
+                    ->form(function (ProjectSubPhase $record) {
+                        $questions = $record->questions()->orderBy('order_index')->get();
+                        $components = [];
+
+                        if ($questions->isEmpty()) {
+                            $components[] = Forms\Components\Placeholder::make('no_q')
+                                ->label('تأكيد الإنجاز')
+                                ->content('هذا البند لا يحتوي على أسئلة فحص مسبقة، يمكنك رفع صور وملاحظات الإنجاز مباشرة.');
+                        }
+
+                        foreach ($questions as $question) {
+                            $fieldKey = "q_{$question->id}";
+                            $attachKey = "attach_{$question->id}";
+
+                            if ($question->question_type === 'boolean_yes_no') {
+                                $components[] = Forms\Components\Radio::make($fieldKey)
+                                    ->label($question->question_text)
+                                    ->options(['نعم' => 'نعم / مطابق للمواصفات', 'لا' => 'لا / غير مطابق'])
+                                    ->default('نعم')
+                                    ->inline()
+                                    ->required($question->is_required);
+                            } elseif ($question->question_type === 'single_choice') {
+                                $options = array_combine($question->options ?? [], $question->options ?? []);
+                                $components[] = Forms\Components\Select::make($fieldKey)
+                                    ->label($question->question_text)
+                                    ->options($options)
+                                    ->required($question->is_required);
+                            } elseif ($question->question_type === 'number') {
+                                $components[] = Forms\Components\TextInput::make($fieldKey)
+                                    ->label($question->question_text)
+                                    ->numeric()
+                                    ->required($question->is_required);
+                            } elseif ($question->question_type === 'rating') {
+                                $components[] = Forms\Components\Select::make($fieldKey)
+                                    ->label($question->question_text)
+                                    ->options([
+                                        '5' => '⭐⭐⭐⭐⭐ (ممتاز)',
+                                        '4' => '⭐⭐⭐⭐ (جيد جداً)',
+                                        '3' => '⭐⭐⭐ (جيد)',
+                                        '2' => '⭐⭐ (مقبول)',
+                                        '1' => '⭐ (غير مقبول)',
+                                    ])
+                                    ->required($question->is_required);
+                            } else {
+                                $components[] = Forms\Components\TextInput::make($fieldKey)
+                                    ->label($question->question_text)
+                                    ->required($question->is_required);
+                            }
+
+                            if ($question->requires_attachment) {
+                                $components[] = Forms\Components\FileUpload::make($attachKey)
+                                    ->label("📷 صورة مطلوبة: " . ($question->attachment_instructions ?: $question->question_text))
+                                    ->disk('public')
+                                    ->directory('submissions')
+                                    ->image()
+                                    ->required($question->is_required);
+                            }
+                        }
+
+                        $components[] = Forms\Components\FileUpload::make('general_attachment')
+                            ->label('صور عامة لإثبات إنجاز البند')
+                            ->disk('public')
+                            ->directory('submissions')
+                            ->image();
+
+                        $components[] = Forms\Components\Textarea::make('notes')
+                            ->label('ملاحظات الفني / المشرف في الموقع')
+                            ->placeholder('أدخل أي ملاحظات فنية أو تفاصيل التنفيذ')
+                            ->rows(3);
+
+                        $components[] = Forms\Components\Toggle::make('auto_approve')
+                            ->label('اعتماد هذا البند فوراً واحتسابه في نسبة الإنجاز')
+                            ->helperText('إذا تم تفعيله، سيتم احتساب وزن هذا البند فوراً في نسبة إنجاز المرحلة والمشروع')
+                            ->default(true);
+
+                        return $components;
+                    })
+                    ->action(function (ProjectSubPhase $record, array $data) {
+                        DB::transaction(function () use ($record, $data) {
+                            $isApproved = !empty($data['auto_approve']);
+
+                            $submission = SubPhaseSubmission::create([
+                                'project_sub_phase_id' => $record->id,
+                                'submitted_by' => auth()->id() ?? 1,
+                                'notes' => $data['notes'] ?? null,
+                                'review_status' => $isApproved ? 'approved' : 'pending',
+                                'reviewed_by' => $isApproved ? (auth()->id() ?? 1) : null,
+                                'reviewed_at' => $isApproved ? now() : null,
+                            ]);
+
+                            foreach ($record->questions as $question) {
+                                $ansKey = "q_{$question->id}";
+                                $attKey = "attach_{$question->id}";
+
+                                $ansVal = $data[$ansKey] ?? null;
+                                $attVal = $data[$attKey] ?? null;
+
+                                if ($ansVal !== null || $attVal !== null) {
+                                    $submission->answers()->create([
+                                        'project_sub_phase_question_id' => $question->id,
+                                        'answer_value' => is_array($ansVal) ? json_encode($ansVal) : (string) $ansVal,
+                                        'attachment_path' => $attVal,
+                                        'attachment_name' => $attVal ? basename($attVal) : null,
+                                    ]);
+                                }
+                            }
+
+                            if (!empty($data['general_attachment'])) {
+                                $submission->attachments()->create([
+                                    'file_path' => $data['general_attachment'],
+                                    'file_name' => basename($data['general_attachment']),
+                                    'photo_type' => 'after',
+                                ]);
+                            }
+
+                            if ($isApproved) {
+                                $record->markAsApproved(auth()->id() ?? 1);
+                            } else {
+                                $record->update([
+                                    'status' => 'submitted',
+                                    'submitted_at' => now(),
+                                ]);
+
+                                \App\Services\ProjectActivityLogger::log(
+                                    projectId: $record->phase->project_id,
+                                    eventType: 'submitted',
+                                    title: "رفع إنجاز ومرفقات لبند: {$record->name}",
+                                    description: "قام الفني برفع إجابات الفحص وصور التنفيذ وهو بانتظار اعتماد المشرف.",
+                                    properties: [
+                                        'sub_phase_id' => $record->id,
+                                        'sub_phase_name' => $record->name,
+                                        'phase_name' => $record->phase->name,
+                                        'notes' => $data['notes'] ?? null,
+                                    ],
+                                    userId: auth()->id() ?? 1
+                                );
+                            }
+
+                            $record->phase->recalculateProgress();
+                        });
+
+                        Notification::make()
+                            ->title('تم حفظ إنجاز البند بنجاح وتحديث النسبة')
+                            ->success()
+                            ->send();
+                    }),
+
+                // 2. زر اعتماد البند بنقرة واحدة
+                Tables\Actions\Action::make('approve_single')
+                    ->authorize(fn (): bool => (bool) auth()->user()?->can('approve_subphases'))
+                    ->label('اعتماد')
+                    ->icon('heroicon-m-check-circle')
+                    ->color('success')
+                    ->requiresConfirmation()
+                    ->modalHeading(fn (ProjectSubPhase $record) => "اعتماد بند: {$record->name}")
+                    ->modalDescription('سيتم احتساب هذا البند كمكتمل وإضافة وزنه إلى نسبة إنجاز المرحلة والمشروع.')
+                    ->action(function (ProjectSubPhase $record) {
+                        $record->markAsApproved(auth()->id() ?? 1);
+                        Notification::make()
+                            ->title("تم اعتماد بند [{$record->name}] بنجاح")
+                            ->body('تم تحديث نسبة إنجاز المرحلة والمشروع فوراً.')
+                            ->success()
+                            ->send();
+                    })
+                    ->visible(fn (ProjectSubPhase $record) => $record->status !== 'approved'),
+
+                // 3. زر رفض البند
+                Tables\Actions\Action::make('reject_single')
+                    ->authorize(fn (): bool => (bool) auth()->user()?->can('reject_subphases'))
+                    ->label('رفض / إعادة')
+                    ->icon('heroicon-m-x-circle')
+                    ->color('danger')
+                    ->form([
+                        Forms\Components\Textarea::make('rejection_reason')
+                            ->label('سبب الرفض والملاحظات المطلوبة للتعديل')
+                            ->required(),
+                    ])
+                    ->action(function (ProjectSubPhase $record, array $data) {
+                        $record->markAsRejected($data['rejection_reason'], auth()->id() ?? 1);
+                        Notification::make()
+                            ->title("تم رفض بند [{$record->name}]")
+                            ->body('تم إشعار الفني بطلب إعادة التنفيذ وتعديل الملاحظات.')
+                            ->danger()
+                            ->send();
+                    })
+                    ->visible(fn (ProjectSubPhase $record) => in_array($record->status, ['submitted', 'approved'])),
+
+                // 4. عرض إجابات وصور الفحص السابقة
+                Tables\Actions\Action::make('view_submissions')
+                    ->authorize(fn (): bool => (bool) auth()->user()?->can('view_phases'))
+                    ->label('سجل الإنجاز')
+                    ->icon('heroicon-m-eye')
+                    ->color('gray')
+                    ->modalHeading(fn (ProjectSubPhase $record) => "سجل إنجاز وصور بند: {$record->name}")
+                    ->form(function (ProjectSubPhase $record) {
+                        $latest = $record->latestSubmission;
+                        if (!$latest) {
+                            return [
+                                Forms\Components\Placeholder::make('no_sub')
+                                    ->label('لا يوجد سجلات')
+                                    ->content('لم يتم تسجيل أي محاولات إنجاز سابقة لهذا البند.'),
+                            ];
+                        }
+
+                        $components = [
+                            Forms\Components\Placeholder::make('info')
+                                ->label('بيانات التسليم')
+                                ->content("تم الرفع بواسطة: {$latest->submitter?->name} في تاريخ: {$latest->created_at->format('Y-m-d H:i')} | الحالة: {$latest->review_status}"),
+                        ];
+
+                        if ($latest->notes) {
+                            $components[] = Forms\Components\Placeholder::make('sub_notes')
+                                ->label('ملاحظات الفني')
+                                ->content($latest->notes);
+                        }
+
+                        foreach ($latest->answers as $ans) {
+                            $qText = $ans->question?->question_text ?? 'سؤال';
+                            $components[] = Forms\Components\Placeholder::make("ans_{$ans->id}")
+                                ->label($qText)
+                                ->content("الإجابة: " . ($ans->answer_value ?: 'بدون إجابة نصية'));
+
+                            if ($ans->attachment_path) {
+                                $components[] = Forms\Components\Placeholder::make("img_{$ans->id}")
+                                    ->label("📷 الصورة المرفقة لـ ({$qText})")
+                                    ->content(new \Illuminate\Support\HtmlString("<img src='/storage/{$ans->attachment_path}' style='max-height: 200px; border-radius: 12px; border: 1px solid #475569;' />"));
+                            }
+                        }
+
+                        return $components;
+                    }),
+            ])
+            ->bulkActions([
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('bulk_approve')
+                        ->authorize(fn (): bool => (bool) auth()->user()?->can('approve_subphases'))
+                        ->label('اعتماد البنود المحددة')
+                        ->icon('heroicon-m-check-badge')
+                        ->color('success')
+                        ->action(function ($records) {
+                            foreach ($records as $record) {
+                                $record->markAsApproved(auth()->id() ?? 1);
+                            }
+                        }),
+                ]),
+            ]);
+    }
+}
