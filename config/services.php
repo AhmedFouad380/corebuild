@@ -18,6 +18,22 @@ return [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
+    // Claude API for drawing analysis (phase 4d). Prices are USD per million tokens, used to
+    // record what each analysis cost; update them if Anthropic's pricing changes.
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+        'base_url' => env('ANTHROPIC_BASE_URL'),
+        'model' => env('ANTHROPIC_TAKEOFF_MODEL', 'claude-opus-5-5'),
+        'effort' => env('ANTHROPIC_TAKEOFF_EFFORT', 'high'),
+        'max_upload_mb' => 20,
+        'prices' => [
+            'input' => 4.00,
+            'output' => 20.00,
+            'cache_write' => 5.00,
+            'cache_read' => 0.20,
+        ],
+    ],
+
     'resend' => [
         'key' => env('RESEND_API_KEY'),
     ],

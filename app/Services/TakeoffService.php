@@ -25,8 +25,15 @@ class TakeoffService
      */
     public function compute(Project $project): Collection
     {
+        // AI drafts count only once the engineer confirms them, and so do their shared doors
         $spaces = $project->takeoffSpaces()
-            ->with(['items.workItem', 'openings.workItem', 'sharedOpenings.space'])
+            ->counted()
+            ->with([
+                'items.workItem',
+                'openings.workItem',
+                'sharedOpenings' => fn ($q) => $q->whereHas('space', fn ($space) => $space->counted()),
+                'sharedOpenings.space',
+            ])
             ->get();
 
         $rows = [];

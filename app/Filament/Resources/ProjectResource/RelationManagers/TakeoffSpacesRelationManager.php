@@ -8,6 +8,7 @@ use App\Enums\TakeoffSpaceType;
 use App\Models\Project;
 use App\Models\TakeoffSpace;
 use App\Models\WorkItem;
+use App\Services\Takeoff\DrawingAnalysisImporter;
 use App\Services\TakeoffService;
 use App\Support\TakeoffCalculator;
 use Filament\Forms;
@@ -100,7 +101,7 @@ class TakeoffSpacesRelationManager extends RelationManager
                             ->live(onBlur: true),
                         Forms\Components\Placeholder::make('source_label')
                             ->label('المصدر')
-                            ->content(fn (?TakeoffSpace $record) => $record?->source === 'ai' ? 'ذكاء اصطناعي (مسودة)' : 'يدوي'),
+                            ->content(fn (?TakeoffSpace $record) => static::sourceLabel($record)),
                         Forms\Components\TextInput::make('length')
                             ->label('الطول')
                             ->numeric()
@@ -328,9 +329,13 @@ class TakeoffSpacesRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('source')
                     ->label('المصدر')
                     ->badge()
-                    ->formatStateUsing(fn (string $state) => $state === 'ai' ? 'ذكاء اصطناعي' : 'يدوي')
-                    ->color(fn (string $state) => $state === 'ai' ? 'warning' : 'gray')
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->formatStateUsing(fn (TakeoffSpace $record) => static::sourceLabel($record))
+                    ->color(fn (TakeoffSpace $record) => match (true) {
+                        $record->isUnreviewedDraft() => 'warning',
+                        $record->source === 'ai' => 'success',
+                        default => 'gray',
+                    })
+                    ->tooltip(fn (TakeoffSpace $record) => $record->isUnreviewedDraft() ? 'مسودة: مش داخلة في الكميات لحد ما تأكدها' : null),
             ])
             ->defaultSort('sort_order')
             ->reorderable('sort_order', fn (): bool => static::canManage())
@@ -349,6 +354,20 @@ class TakeoffSpacesRelationManager extends RelationManager
                 $this->quantitiesAction(),
             ])
             ->actions([
+                Tables\Actions\Action::make('confirm')
+                    ->label('تأكيد')
+                    ->icon('heroicon-o-check-badge')
+                    ->color('success')
+                    ->visible(fn (TakeoffSpace $record) => $record->isUnreviewedDraft())
+                    ->authorize(fn (): bool => static::canManage())
+                    ->requiresConfirmation()
+                    ->modalHeading(fn (TakeoffSpace $record) => 'تأكيد مراجعة '.$record->name)
+                    ->modalDescription('بعد التأكيد الأوضة هتدخل في الكميات. اتأكد من الأبعاد والتشطيبات والفتحات الأول.')
+                    ->action(function (TakeoffSpace $record) {
+                        app(DrawingAnalysisImporter::class)->confirm([$record]);
+
+                        Notification::make()->title('اتأكدت الأوضة ودخلت في الكميات')->success()->send();
+                    }),
                 Tables\Actions\EditAction::make()->modalWidth('7xl'),
                 Tables\Actions\Action::make('duplicate')
                     ->label('تكرار')
@@ -371,6 +390,22 @@ class TakeoffSpacesRelationManager extends RelationManager
                     }),
                 Tables\Actions\DeleteAction::make(),
             ])
+            ->bulkActions([
+                Tables\Actions\BulkAction::make('confirm_selected')
+                    ->label('تأكيد المراجعة')
+                    ->icon('heroicon-o-check-badge')
+                    ->color('success')
+                    ->authorize(fn (): bool => static::canManage())
+                    ->requiresConfirmation()
+                    ->modalDescription('الأوض المختارة اللي جاية من الذكاء الاصطناعي هتدخل في الكميات.')
+                    ->deselectRecordsAfterCompletion()
+                    ->action(function ($records) {
+                        $count = app(DrawingAnalysisImporter::class)->confirm($records);
+
+                        Notification::make()->title("اتأكد {$count} أوضة")->success()->send();
+                    }),
+                Tables\Actions\DeleteBulkAction::make(),
+            ])
             ->emptyStateHeading('لسه مفيش أوض في الاستمارة')
             ->emptyStateDescription('ضيف أوض المشروع بأبعادها، واختار نوع كل أوضة عشان تنزل تشطيباتها المعتادة. بعدها اضغط "الكميات وتحديث البنود".');
     }
@@ -391,7 +426,14 @@ class TakeoffSpacesRelationManager extends RelationManager
             ->form(function (): array {
                 $rows = app(TakeoffService::class)->comparison($this->getOwnerRecord());
 
+                $drafts = $this->getOwnerRecord()->takeoffSpaces()->where('source', 'ai')->whereNull('reviewed_at')->count();
+
                 $schema = [
+                    Forms\Components\Placeholder::make('drafts_warning')
+                        ->hiddenLabel()
+                        ->content(new HtmlString('<div style="padding:10px 12px;border-radius:10px;background:rgba(245,158,11,.12);color:#b45309;font-weight:600">'
+                            ."⚠ فيه {$drafts} أوضة من الذكاء الاصطناعي لسه ما اتأكدتش، ومش داخلة في الكميات دي.</div>"))
+                        ->visible($drafts > 0),
                     Forms\Components\Placeholder::make('comparison')
                         ->hiddenLabel()
                         ->content(static::comparisonHtml($rows)),
@@ -519,6 +561,15 @@ class TakeoffSpacesRelationManager extends RelationManager
         return $parts.(filled($record->height) ? ' × '.TakeoffCalculator::format((float) $record->height) : '');
     }
 
+    private static function sourceLabel(?TakeoffSpace $record): string
+    {
+        return match (true) {
+            $record === null || $record->source !== 'ai' => 'يدوي',
+            $record->reviewed_at === null => 'ذكاء اصطناعي – مسودة',
+            default => 'ذكاء اصطناعي – متأكد',
+        };
+    }
+
     private static function tableSummary(Project $project): ?string
     {
         $spaces = $project->takeoffSpaces()->get();
@@ -527,10 +578,13 @@ class TakeoffSpacesRelationManager extends RelationManager
             return null;
         }
 
-        $area = $spaces->filter(fn (TakeoffSpace $space) => $space->type?->hasDimensions())
+        $counted = $spaces->reject(fn (TakeoffSpace $space) => $space->isUnreviewedDraft());
+        $area = $counted->filter(fn (TakeoffSpace $space) => $space->type?->hasDimensions())
             ->sum(fn (TakeoffSpace $space) => $space->floorArea() * $space->count);
+        $drafts = $spaces->count() - $counted->count();
 
-        return 'إجمالي المساحة: '.TakeoffCalculator::format($area).' م² · عدد الأوض: '.$spaces->sum('count');
+        return 'إجمالي المساحة: '.TakeoffCalculator::format($area).' م² · عدد الأوض: '.$counted->sum('count')
+            .($drafts ? " · {$drafts} مسودة من الذكاء الاصطناعي مستنية مراجعة (مش محسوبة)" : '');
     }
 
     /**

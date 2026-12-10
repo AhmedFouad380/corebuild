@@ -7,6 +7,7 @@ use App\Filament\Resources\ProjectResource\RelationManagers\ActivityLogsRelation
 use App\Filament\Resources\ProjectResource\RelationManagers\BudgetRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ClientPaymentsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\CraftsmanAssignmentsRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\DrawingAnalysesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\EstimatesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManager;
@@ -431,6 +432,7 @@ class ProjectResource extends Resource
     {
         return [
             TakeoffSpacesRelationManager::class,
+            DrawingAnalysesRelationManager::class,
             ProjectItemsRelationManager::class,
             EstimatesRelationManager::class,
             BudgetRelationManager::class,

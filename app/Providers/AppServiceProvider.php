@@ -21,6 +21,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(\App\Contracts\DrawingAnalyzer::class, \App\Services\Takeoff\ClaudeDrawingAnalyzer::class);
         $this->app->singleton(TreasuryLedger::class);
     }
 

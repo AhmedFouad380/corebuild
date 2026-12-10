@@ -143,6 +143,11 @@ class Project extends Model
         return $this->hasMany(TakeoffSpace::class)->orderBy('sort_order')->orderBy('id');
     }
 
+    public function drawingAnalyses()
+    {
+        return $this->hasMany(DrawingAnalysis::class)->latest('id');
+    }
+
     public function budgetLines()
     {
         return $this->hasMany(BudgetLine::class)->orderBy('sort_order')->orderBy('id');

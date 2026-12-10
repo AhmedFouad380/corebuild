@@ -30,6 +30,8 @@ class TakeoffSpace extends Model
         'area',
         'perimeter',
         'source',
+        'drawing_analysis_id',
+        'reviewed_at',
         'notes',
         'sort_order',
     ];
@@ -42,6 +44,7 @@ class TakeoffSpace extends Model
         'height' => 'decimal:2',
         'area' => 'decimal:2',
         'perimeter' => 'decimal:2',
+        'reviewed_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -62,6 +65,23 @@ class TakeoffSpace extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    /** A space drafted by Claude that the engineer hasn't confirmed yet: it doesn't count. */
+    public function isUnreviewedDraft(): bool
+    {
+        return $this->source === 'ai' && $this->reviewed_at === null;
+    }
+
+    /** Spaces that count in the quantities: entered by hand, or AI drafts the engineer confirmed. */
+    public function scopeCounted(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where(fn ($q) => $q->where('source', '!=', 'ai')->orWhereNotNull('reviewed_at'));
+    }
+
+    public function drawingAnalysis(): BelongsTo
+    {
+        return $this->belongsTo(DrawingAnalysis::class);
     }
 
     public function items(): HasMany
