@@ -28,6 +28,16 @@ class BusinessRuleException extends DomainException
         return new self('لا يمكن تعديل أو حذف حركة خزينة مقيدة. لتصحيح حركة، عدّل أو احذف المستند الأصلي ليتم إنشاء قيد عكسي تلقائياً.');
     }
 
+    public static function immutablePriceHistory(): self
+    {
+        return new self('لا يمكن تعديل سعر مسجل في سجل الأسعار. لتصحيحه سجّل سعراً جديداً، أو احذف السعر الخاطئ إن لم يكن من فاتورة.');
+    }
+
+    public static function invoicePriceLocked(): self
+    {
+        return new self('هذا السعر مسجل من فاتورة معتمدة ولا يمكن حذفه من سجل الأسعار. لتصحيحه عدّل الفاتورة نفسها.');
+    }
+
     public static function unauthorizedStatus(string $statusLabel): self
     {
         return new self("ليس لديك صلاحية لتحويل الحالة إلى [{$statusLabel}].");

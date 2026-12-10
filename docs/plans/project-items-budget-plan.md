@@ -362,3 +362,9 @@
 - [JLC – Managing Material Costs With an Escalation Clause](https://www.jlconline.com/business/legal/managing-material-costs-with-an-escalation-clause_o/)
 - [Construction Dive – Escalation clauses](https://www.constructiondive.com/news/escalation-clauses-can-help-contractors-mitigate-price-increases/564719/)
 - [NAHB – Escalation Clause for Specified Building Materials](https://www.nahb.org/-/media/NAHB/advocacy/docs/legal-issues/construction-liability/trending-now/escalation-clause-specified-building-materials-2018.pdf)
+
+## 13. حالة التنفيذ
+
+| المرحلة | الحالة | ملاحظات |
+|---|---|---|
+| 1 | ✅ اتعملت (2026-12-10) | الخامات وسجل أسعارها (بيتضاف عليه بس) + مقارنة السعر الحالي بالفواتير + تعليم الأسعار القديمة + تحديث السعر من الجدول مباشرة + الموردين + الصنايعية + 6 صلاحيات. **اتأجل:** رفع الأسعار من Excel |

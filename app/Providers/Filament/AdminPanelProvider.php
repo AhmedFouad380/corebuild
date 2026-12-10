@@ -41,6 +41,7 @@ class AdminPanelProvider extends PanelProvider
             ->font('Cairo')
             ->navigationGroups([
                 'إدارة المشاريع والتنفيذ',
+                'الخامات والتوريد',
                 'التقارير والإحصائيات',
                 'الإدارة المالية والمصروفات',
                 'مالية الشركة والمصروفات العامة',
