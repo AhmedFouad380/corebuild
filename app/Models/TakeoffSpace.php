@@ -49,6 +49,11 @@ class TakeoffSpace extends Model
 
     protected static function booted(): void
     {
+        // Any change to the takeoff cancels its two approvals (TakeoffApprovalService).
+        $invalidate = fn (TakeoffSpace $space) => \App\Services\TakeoffApprovalService::invalidate($space->project_id);
+        static::saved($invalidate);
+        static::deleted($invalidate);
+
         static::saving(function (TakeoffSpace $space) {
             foreach (['length', 'width', 'height', 'area', 'perimeter'] as $field) {
                 if ($space->{$field} !== null && (float) $space->{$field} < 0) {

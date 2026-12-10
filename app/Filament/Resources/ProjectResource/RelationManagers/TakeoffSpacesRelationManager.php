@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
+use App\Services\TakeoffApprovalService;
+
 use App\Enums\TakeoffBasis;
 use App\Enums\TakeoffOpeningKind;
 use App\Enums\TakeoffSpaceType;
@@ -341,6 +343,30 @@ class TakeoffSpacesRelationManager extends RelationManager
             ->reorderable('sort_order', fn (): bool => static::canManage())
             ->paginated(false)
             ->headerActions([
+                Tables\Actions\Action::make('approve_takeoff_site')
+                    ->label('اعتماد الحصر (المهندس التنفيذي)')
+                    ->icon('heroicon-o-check-badge')
+                    ->color('success')
+                    ->requiresConfirmation()
+                    ->modalDescription('بتعتمد إن الكميات في الاستمارة صح. أي تعديل بعد كده بيلغي الاعتماد من الجهتين.')
+                    ->authorize(fn (): bool => (bool) auth()->user()?->can(TakeoffApprovalService::ROLES['site']['permission']))
+                    ->visible(fn (): bool => ! app(TakeoffApprovalService::class)->approvals($this->getOwnerRecord())->has('site'))
+                    ->action(function () {
+                        app(TakeoffApprovalService::class)->approve($this->getOwnerRecord(), 'site', auth()->user());
+                        Notification::make()->title('اتسجل اعتمادك للحصر')->success()->send();
+                    }),
+                Tables\Actions\Action::make('approve_takeoff_office')
+                    ->label('اعتماد الحصر (المكتب الفني)')
+                    ->icon('heroicon-o-check-badge')
+                    ->color('success')
+                    ->requiresConfirmation()
+                    ->modalDescription('بتعتمد إن الكميات في الاستمارة صح. أي تعديل بعد كده بيلغي الاعتماد من الجهتين.')
+                    ->authorize(fn (): bool => (bool) auth()->user()?->can(TakeoffApprovalService::ROLES['office']['permission']))
+                    ->visible(fn (): bool => ! app(TakeoffApprovalService::class)->approvals($this->getOwnerRecord())->has('office'))
+                    ->action(function () {
+                        app(TakeoffApprovalService::class)->approve($this->getOwnerRecord(), 'office', auth()->user());
+                        Notification::make()->title('اتسجل اعتمادك للحصر')->success()->send();
+                    }),
                 Tables\Actions\CreateAction::make()
                     ->label('إضافة أوضة')
                     ->icon('heroicon-o-plus')
@@ -583,8 +609,16 @@ class TakeoffSpacesRelationManager extends RelationManager
             ->sum(fn (TakeoffSpace $space) => $space->floorArea() * $space->count);
         $drafts = $spaces->count() - $counted->count();
 
+        $approvals = app(TakeoffApprovalService::class)->approvals($project);
+        $approvalText = collect(TakeoffApprovalService::ROLES)
+            ->map(fn (array $role, string $key) => isset($approvals[$key])
+                ? "✅ {$role['label']}: {$approvals[$key]->approver?->name} ({$approvals[$key]->approved_at->format('d/m')})"
+                : "⏳ {$role['label']}: لسه")
+            ->join(' · ');
+
         return 'إجمالي المساحة: '.TakeoffCalculator::format($area).' م² · عدد الأوض: '.$counted->sum('count')
-            .($drafts ? " · {$drafts} مسودة من الذكاء الاصطناعي مستنية مراجعة (مش محسوبة)" : '');
+            .($drafts ? " · {$drafts} مسودة من الذكاء الاصطناعي مستنية مراجعة (مش محسوبة)" : '')
+            .' — اعتماد الحصر: '.$approvalText;
     }
 
     /**

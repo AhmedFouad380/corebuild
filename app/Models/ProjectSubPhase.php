@@ -23,6 +23,7 @@ class ProjectSubPhase extends Model
         'requires_client_approval',
         'free_revisions',
         'per_space',
+        'completes_on',
         'start_date',
         'duration_days',
         'expected_end_date',
@@ -79,6 +80,16 @@ class ProjectSubPhase extends Model
                         "المرحلة [{$subPhase->name}] بتتعتمد بموافقة العميل على كل تسليماتها."
                     );
                 }
+            }
+
+            // A stage that completes itself (takeoff approved, estimate approved...) waits for that.
+            if ($subPhase->status === 'approved' && $subPhase->completes_on
+                && ! \App\Support\StageCompletion::isMet($subPhase->phase->project, $subPhase->completes_on)) {
+                throw BusinessRuleException::locked(sprintf(
+                    'المرحلة [%s] بتتعتمد أوتوماتيك بعد %s.',
+                    $subPhase->name,
+                    \App\Support\StageCompletion::RULES[$subPhase->completes_on] ?? $subPhase->completes_on,
+                ));
             }
 
             // A stage with a payment milestone waits for it, unless someone allowed it in writing.

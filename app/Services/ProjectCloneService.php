@@ -45,6 +45,7 @@ class ProjectCloneService
                         'requires_client_approval' => (bool) $subPhaseTemplate->requires_client_approval,
                         'free_revisions' => $subPhaseTemplate->free_revisions,
                         'per_space' => (bool) $subPhaseTemplate->per_space,
+                        'completes_on' => $subPhaseTemplate->completes_on,
                         'status' => 'pending',
                         'is_completed' => false,
                     ]);

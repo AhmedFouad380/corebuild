@@ -17,6 +17,7 @@ class SubPhaseTemplate extends Model
         'requires_client_approval',
         'free_revisions',
         'per_space',
+        'completes_on',
     ];
 
     protected $casts = [

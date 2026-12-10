@@ -66,6 +66,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'run_drawing_analysis',
                 'manage_payment_milestones',
                 'manage_design_deliverables',
+                'approve_takeoff_site', 'approve_takeoff_office',
             ],
             // مهندس موقع
             'supervisor' => [
@@ -77,6 +78,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_materials', 'view_suppliers', 'view_craftsmen',
                 'view_work_items', 'view_project_items',
                 'view_craftsman_assignments',
+                'approve_takeoff_site',
             ],
             // فني تنفيذ
             'worker' => [
@@ -121,6 +123,8 @@ class RolesAndPermissionsSeeder extends Seeder
                 'override_stage_payment' => 'فتح مرحلة قبل تحصيل دفعتها، بسبب مكتوب',
                 'manage_design_deliverables' => 'رفع تسليمات التصميم (2D / 3D / اللوحات) وإرسالها للعميل وتسجيل قراره نيابة عنه',
                 'approve_extra_revision' => 'الموافقة على تعديل تصميم زيادة عن التعديلات المجانية',
+                'approve_takeoff_site' => 'اعتماد حصر الكميات كمهندس تنفيذي',
+                'approve_takeoff_office' => 'اعتماد حصر الكميات كمكتب فني',
             ],
             'المراحل والبنود التنفيذية' => [
                 'view_phases' => 'استعراض المراحل والمهام التنفيذية',

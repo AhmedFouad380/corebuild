@@ -38,6 +38,11 @@ class TakeoffOpening extends Model
 
     protected static function booted(): void
     {
+        // Any change to the takeoff cancels its two approvals (TakeoffApprovalService).
+        $invalidate = fn (TakeoffOpening $opening) => \App\Services\TakeoffApprovalService::invalidate($opening->space?->project_id ?? TakeoffSpace::whereKey($opening->takeoff_space_id)->value('project_id'));
+        static::saved($invalidate);
+        static::deleted($invalidate);
+
         static::saving(function (TakeoffOpening $opening) {
             if ((float) $opening->width <= 0 || (float) $opening->height <= 0) {
                 throw BusinessRuleException::locked('عرض وارتفاع الفتحة لازم يكونوا أكبر من صفر.');

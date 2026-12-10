@@ -33,6 +33,11 @@ class TakeoffSpaceItem extends Model
 
     protected static function booted(): void
     {
+        // Any change to the takeoff cancels its two approvals (TakeoffApprovalService).
+        $invalidate = fn (TakeoffSpaceItem $item) => \App\Services\TakeoffApprovalService::invalidate($item->space?->project_id ?? TakeoffSpace::whereKey($item->takeoff_space_id)->value('project_id'));
+        static::saved($invalidate);
+        static::deleted($invalidate);
+
         static::saving(function (TakeoffSpaceItem $item) {
             if ($item->basis !== TakeoffBasis::WallArea) {
                 $item->from_height = null;

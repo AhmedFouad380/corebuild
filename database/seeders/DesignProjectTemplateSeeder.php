@@ -24,6 +24,13 @@ class DesignProjectTemplateSeeder extends Seeder
         'اعتماد 2D كامل – اللوحات التنفيذية' => [null, false],
     ];
 
+    /** Stages that complete themselves (App\Support\StageCompletion). */
+    public const COMPLETION_RULES = [
+        'حصر الكميات' => 'takeoff_approved',
+        'المقايسة التفصيلية' => 'estimate_approved',
+        'الجدول الزمني التفصيلي' => 'schedule_approved',
+    ];
+
     public function run(): void
     {
         if (ProjectTemplate::where('name', self::NAME)->exists()) {
@@ -58,6 +65,7 @@ class DesignProjectTemplateSeeder extends Seeder
                         'requires_client_approval' => isset(self::CLIENT_APPROVAL_STAGES[$stage['name']]),
                         'free_revisions' => self::CLIENT_APPROVAL_STAGES[$stage['name']][0] ?? null,
                         'per_space' => self::CLIENT_APPROVAL_STAGES[$stage['name']][1] ?? false,
+                        'completes_on' => self::COMPLETION_RULES[$stage['name']] ?? null,
                     ]);
 
                     foreach ($stage['questions'] ?? [] as $questionIndex => $question) {

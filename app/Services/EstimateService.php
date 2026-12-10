@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Support\StageCompletion;
+
 use App\Enums\EstimateStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Estimate;
@@ -96,6 +98,11 @@ class EstimateService
 
             if ($items->isEmpty()) {
                 throw BusinessRuleException::locked('لا توجد بنود بكميات في المشروع. ضيف البنود واكتب كمياتها قبل إصدار المقايسة.');
+            }
+
+            // In a design project the BOQ comes from the approved takeoff.
+            if ($project->service_scope?->includesDesign() && ! app(TakeoffApprovalService::class)->isApproved($project)) {
+                throw BusinessRuleException::locked('الحصر لازم يتعتمد من المهندس التنفيذي والمكتب الفني قبل إصدار المقايسة التفصيلية.');
             }
 
             $missing = $items->flatMap->materials->filter(fn ($line) => $line->unit_price === null)
@@ -232,6 +239,9 @@ class EstimateService
 
                 // The approved estimate becomes the project budget.
                 app(ProjectBudgetService::class)->generateFromEstimate($estimate);
+
+                // The design "BOQ" stage completes with the client's approval.
+                StageCompletion::complete($estimate->project->refresh(), StageCompletion::ESTIMATE_APPROVED, $by);
             }
         });
     }

@@ -2,6 +2,9 @@
 
 namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
+use App\Models\DesignDeliverableVersion;
+use Illuminate\Support\Str;
+
 use App\Enums\DrawingAnalysisStatus;
 use App\Jobs\AnalyzeDrawings;
 use App\Models\DrawingAnalysis;
@@ -149,10 +152,17 @@ class DrawingAnalysesRelationManager extends RelationManager
             ->modalDescription("PDF للمساقط والجداول، أو صور JPG/PNG للـ 3D. الحد الأقصى {$maxMb} ميجا لكل الملفات. التحليل بيتكلف تقريباً من سنتات لنص دولار حسب حجم الملفات، وبياخد من دقيقة لكام دقيقة.")
             ->modalSubmitActionLabel('ابدأ التحليل')
             ->form([
+                Forms\Components\CheckboxList::make('design_files')
+                    ->label('من التصميمات المعتمدة')
+                    ->helperText('آخر نسخة وافق عليها العميل من كل تسليم (2D / 3D / اللوحات التنفيذية)، من غير رفع تاني.')
+                    ->options(fn () => $this->approvedDesignFiles())
+                    ->visible(fn () => $this->approvedDesignFiles() !== [])
+                    ->live()
+                    ->columns(2),
                 Forms\Components\FileUpload::make('files')
                     ->label('الملفات')
                     ->multiple()
-                    ->required()
+                    ->required(fn (Forms\Get $get) => empty($get('design_files')))
                     ->maxFiles(10)
                     ->maxSize($maxMb * 1024)
                     ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
@@ -174,8 +184,18 @@ class DrawingAnalysesRelationManager extends RelationManager
                     ->maxLength(2000),
             ])
             ->action(function (array $data) {
-                $files = array_values((array) $data['files']);
+                $files = array_values((array) ($data['files'] ?? []));
+                $fileNames = (array) ($data['file_names'] ?? []);
                 $disk = Storage::disk('local');
+
+                // Approved design files are copied next to the uploads: the analysis owns its files.
+                foreach ((array) ($data['design_files'] ?? []) as $source) {
+                    $target = 'drawings/'.$this->getOwnerRecord()->id.'/'.Str::uuid().'.'.pathinfo($source, PATHINFO_EXTENSION);
+                    $disk->put($target, Storage::disk(DesignDeliverableVersion::DISK)->get($source));
+                    $files[] = $target;
+                    $fileNames[$target] = $this->approvedDesignFiles()[$source] ?? basename($source);
+                }
+
                 $bytes = array_sum(array_map(fn ($path) => $disk->size($path), $files));
 
                 if ($bytes > (int) config('services.anthropic.max_upload_mb', 20) * 1024 * 1024) {
@@ -189,7 +209,7 @@ class DrawingAnalysesRelationManager extends RelationManager
                 $analysis = $this->getOwnerRecord()->drawingAnalyses()->create([
                     'kind' => $data['kind'],
                     'files' => $files,
-                    'file_names' => $data['file_names'] ?? [],
+                    'file_names' => $fileNames,
                     'instructions' => $data['instructions'] ?? null,
                     'status' => DrawingAnalysisStatus::Pending,
                     'requested_by' => auth()->id(),
@@ -203,5 +223,18 @@ class DrawingAnalysesRelationManager extends RelationManager
                     ->success()
                     ->send();
             });
+    }
+
+    /** @return array<string, string> path on the public disk => "deliverable – file name" */
+    protected function approvedDesignFiles(): array
+    {
+        return DesignDeliverableVersion::query()
+            ->with('deliverable:id,title')
+            ->where('client_decision', 'approved')
+            ->whereHas('deliverable', fn ($q) => $q->where('project_id', $this->getOwnerRecord()->id))
+            ->get()
+            ->flatMap(fn (DesignDeliverableVersion $version) => collect($version->files)
+                ->mapWithKeys(fn (string $path) => [$path => $version->deliverable->title.' – '.($version->file_names[$path] ?? basename($path))]))
+            ->all();
     }
 }
