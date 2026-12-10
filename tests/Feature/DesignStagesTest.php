@@ -105,6 +105,8 @@ class DesignStagesTest extends TestCase
 
     public function test_approving_a_stage_unlocks_the_next_one_across_phases(): void
     {
+        // Only the stage chain matters here; client approval of deliverables has its own tests.
+        ProjectSubPhase::whereIn('id', array_map(fn ($s) => $s->id, $this->stages()))->update(['requires_client_approval' => false]);
         $stages = $this->stages();
 
         foreach (array_slice($stages, 0, 4) as $stage) {
