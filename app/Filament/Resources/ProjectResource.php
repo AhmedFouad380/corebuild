@@ -6,6 +6,7 @@ use App\Filament\Resources\ProjectResource\Pages;
 use App\Filament\Resources\ProjectResource\RelationManagers\ActivityLogsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ClientPaymentsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\CraftsmanAssignmentsRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\EstimatesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectItemsRelationManager;
@@ -428,6 +429,7 @@ class ProjectResource extends Resource
     {
         return [
             ProjectItemsRelationManager::class,
+            EstimatesRelationManager::class,
             CraftsmanAssignmentsRelationManager::class,
             SubPhasesRelationManager::class,
             PhasesRelationManager::class,
