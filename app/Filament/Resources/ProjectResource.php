@@ -7,6 +7,7 @@ use App\Filament\Resources\ProjectResource\RelationManagers\ActivityLogsRelation
 use App\Filament\Resources\ProjectResource\RelationManagers\ClientPaymentsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\PhasesRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\ProjectItemsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\SubPhasesRelationManager;
 use App\Models\Contract;
 use App\Models\Project;
@@ -343,6 +344,7 @@ class ProjectResource extends Resource
     public static function getRelations(): array
     {
         return [
+            ProjectItemsRelationManager::class,
             SubPhasesRelationManager::class,
             PhasesRelationManager::class,
             ExpensesRelationManager::class,

@@ -100,6 +100,11 @@ class Project extends Model
         return $this->hasManyThrough(ProjectSubPhase::class, ProjectPhase::class);
     }
 
+    public function items()
+    {
+        return $this->hasMany(ProjectItem::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     public function expenses()
     {
         return $this->hasMany(ProjectExpense::class);

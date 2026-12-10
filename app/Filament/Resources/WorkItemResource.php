@@ -4,6 +4,8 @@ namespace App\Filament\Resources;
 
 use App\Enums\CraftsmanTrade;
 use App\Enums\MaterialUnit;
+use App\Enums\ProjectType;
+use App\Enums\WorkSection;
 use App\Filament\Resources\WorkItemResource\Pages;
 use App\Models\Material;
 use App\Models\SubPhaseTemplate;
@@ -52,6 +54,12 @@ class WorkItemResource extends Resource
                             ->required()
                             ->live()
                             ->native(false),
+                        Forms\Components\Select::make('section')
+                            ->label('الباب')
+                            ->options(WorkSection::class)
+                            ->required()
+                            ->searchable()
+                            ->native(false),
                         Forms\Components\Select::make('trade')
                             ->label('الحرفة')
                             ->options(CraftsmanTrade::class)
@@ -74,6 +82,12 @@ class WorkItemResource extends Resource
                             ->label('نشط')
                             ->default(true)
                             ->inline(false),
+                        Forms\Components\CheckboxList::make('project_types')
+                            ->label('أنواع المشاريع اللي البند بيظهر فيها')
+                            ->helperText('لو مفيش ولا نوع متعلّم، البند بيظهر في كل الأنواع')
+                            ->options(ProjectType::class)
+                            ->columns(4)
+                            ->columnSpanFull(),
                         Forms\Components\Textarea::make('description')
                             ->label('المواصفات ونطاق العمل')
                             ->rows(2)
@@ -154,7 +168,15 @@ class WorkItemResource extends Resource
                     ->label('الحرفة')
                     ->badge()
                     ->color('info')
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->toggleable(),
+                Tables\Columns\TextColumn::make('project_types')
+                    ->label('أنواع المشاريع')
+                    ->badge()
+                    ->color('gray')
+                    ->formatStateUsing(fn (string $state) => ProjectType::tryFrom($state)?->getLabel() ?? $state)
+                    ->placeholder('كل الأنواع')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('unit')
                     ->label('الوحدة')
                     ->formatStateUsing(fn (MaterialUnit $state) => $state->shortLabel()),
@@ -197,7 +219,21 @@ class WorkItemResource extends Resource
                     ->toggleable(),
             ])
             ->defaultSort('name')
+            ->defaultGroup(
+                Tables\Grouping\Group::make('section')
+                    ->label('الباب')
+                    ->getTitleFromRecordUsing(fn (WorkItem $record) => $record->section?->getLabel() ?? 'بدون باب')
+                    ->orderQueryUsing(fn (Builder $query, string $direction) => $query->orderByRaw(static::sectionOrderSql().' '.$direction))
+                    ->collapsible()
+            )
             ->filters([
+                Tables\Filters\SelectFilter::make('project_type')
+                    ->label('نوع المشروع')
+                    ->options(ProjectType::class)
+                    ->query(fn (Builder $query, array $data) => $query->forProjectType($data['value'] ?? null)),
+                Tables\Filters\SelectFilter::make('section')
+                    ->label('الباب')
+                    ->options(WorkSection::class),
                 Tables\Filters\SelectFilter::make('trade')
                     ->label('الحرفة')
                     ->options(CraftsmanTrade::class),
@@ -237,6 +273,18 @@ class WorkItemResource extends Resource
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);
+    }
+
+    /**
+     * ORDER BY expression putting sections in execution order (WorkSection case order).
+     */
+    public static function sectionOrderSql(string $column = 'section'): string
+    {
+        $cases = collect(WorkSection::cases())
+            ->map(fn (WorkSection $section) => "WHEN '{$section->value}' THEN {$section->order()}")
+            ->join(' ');
+
+        return "CASE {$column} {$cases} ELSE 999 END";
     }
 
     /**

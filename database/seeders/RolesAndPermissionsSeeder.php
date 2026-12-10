@@ -60,6 +60,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_suppliers', 'manage_suppliers',
                 'view_craftsmen', 'manage_craftsmen',
                 'view_work_items', 'manage_work_items',
+                'view_project_items', 'manage_project_items',
             ],
             // مهندس موقع
             'supervisor' => [
@@ -69,7 +70,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_clients',
                 'view_audit_logs',
                 'view_materials', 'view_suppliers', 'view_craftsmen',
-                'view_work_items',
+                'view_work_items', 'view_project_items',
             ],
             // فني تنفيذ
             'worker' => [
@@ -100,6 +101,8 @@ class RolesAndPermissionsSeeder extends Seeder
                 'edit_projects' => 'تعديل بيانات المشروع',
                 'delete_projects' => 'حذف المشروع',
                 'clone_templates' => 'استنساخ شجرة قوالب المراحل للمشروع',
+                'view_project_items' => 'استعراض بنود المشروع (المقايسة) والخامات المطلوبة لها',
+                'manage_project_items' => 'إضافة وتعديل بنود المشروع وكمياتها وخاماتها',
             ],
             'المراحل والبنود التنفيذية' => [
                 'view_phases' => 'استعراض المراحل والمهام التنفيذية',

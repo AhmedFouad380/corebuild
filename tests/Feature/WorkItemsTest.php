@@ -104,6 +104,7 @@ class WorkItemsTest extends TestCase
             ->fillForm([
                 'name' => 'سيراميك حوائط',
                 'unit' => MaterialUnit::SquareMeter->value,
+                'section' => \App\Enums\WorkSection::WallCladding->value,
                 'trade' => CraftsmanTrade::Tiler->value,
                 'labor_rate' => 70,
             ])
@@ -155,7 +156,7 @@ class WorkItemsTest extends TestCase
         $this->seed(WorkItemsCatalogSeeder::class);
         $this->seed(WorkItemsCatalogSeeder::class);
 
-        $this->assertSame(8, WorkItem::count());
+        $this->assertSame(77, WorkItem::count());
         $paint = WorkItem::where('code', 'WI-PAINT-PLASTIC')->first();
         $this->assertCount(3, $paint->materials);
         $this->assertSame(1, Material::where('code', 'MAT-PAINT')->count());
