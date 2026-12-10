@@ -91,7 +91,7 @@ class DrawingAnalysisImporter
                         'from_height' => $from,
                         'to_height' => $to,
                         'quantity' => is_numeric($line['quantity'] ?? null) ? max(0, (float) $line['quantity']) : ($basis === TakeoffBasis::Fixed ? 0 : null),
-                        'notes' => mb_substr((string) $this->notes($line['notes'] ?? null, $line['confidence'] ?? null), 0, 255) ?: null,
+                        'notes' => mb_substr((string) $this->notes($line['notes'] ?? null, $line['confidence'] ?? null), 0, 2000) ?: null,
                         'sort_order' => $i + 1,
                     ]);
                     $result['items']++;
@@ -115,7 +115,7 @@ class DrawingAnalysisImporter
                         'sill_height' => is_numeric($opening['sill_height'] ?? null) ? (float) $opening['sill_height'] : ($kind === TakeoffOpeningKind::Window ? 0.9 : 0),
                         'count' => max(1, (int) ($opening['count'] ?? 1)),
                         'work_item_id' => $codes[$opening['work_item_code'] ?? ''] ?? null,
-                        'notes' => mb_substr((string) ($opening['notes'] ?? ''), 0, 255) ?: null,
+                        'notes' => mb_substr((string) ($opening['notes'] ?? ''), 0, 2000) ?: null,
                         'sort_order' => $i + 1,
                     ]);
                     $result['openings']++;
