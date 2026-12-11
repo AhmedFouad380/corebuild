@@ -12,8 +12,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The takeoff is approved from two sides: the site engineer and the technical office, two
- * different people. Any change to the takeoff afterwards cancels both approvals. With both,
+ * The takeoff is approved from two sides: the site engineer and the technical office. One
+ * user holding both permissions may approve both sides. Any change to the takeoff afterwards cancels both approvals. With both,
  * the "takeoff" stage completes and, in a design project, the BOQ can be issued.
  */
 class TakeoffApprovalService
@@ -44,18 +44,14 @@ class TakeoffApprovalService
             throw BusinessRuleException::locked('ليس لديك صلاحية الاعتماد كـ '.self::ROLES[$role]['label'].'.');
         }
 
-        if (! TakeoffSpace::where('project_id', $project->id)->counted()->exists()) {
-            throw BusinessRuleException::locked('استمارة الحصر فاضية.');
-        }
-
+        // Drafts first: a takeoff made only of unconfirmed AI drafts would otherwise read as "empty".
         $drafts = TakeoffSpace::where('project_id', $project->id)->where('source', 'ai')->whereNull('reviewed_at')->count();
         if ($drafts > 0) {
-            throw BusinessRuleException::locked("في {$drafts} أوضة مسودة من الذكاء الاصطناعي. أكّدها أو امسحها قبل الاعتماد.");
+            throw BusinessRuleException::locked("في {$drafts} أوضة مسودة من الذكاء الاصطناعي. أكّدها (زرار \"تأكيد\" في صف الأوضة) أو امسحها قبل الاعتماد.");
         }
 
-        $other = TakeoffApproval::where('project_id', $project->id)->where('role', '!=', $role)->first();
-        if ($other && (int) $other->approved_by === (int) $by->id) {
-            throw BusinessRuleException::locked('الاعتماد من جهتين: لازم شخص تاني غير اللي اعتمد قبلك.');
+        if (! TakeoffSpace::where('project_id', $project->id)->counted()->exists()) {
+            throw BusinessRuleException::locked('استمارة الحصر فاضية.');
         }
 
         if ($stage = StageCompletion::heldBackStage($project, StageCompletion::TAKEOFF_APPROVED)) {

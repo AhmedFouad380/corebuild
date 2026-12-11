@@ -95,7 +95,7 @@ trait BuildsDesignProject
         return $space;
     }
 
-    /** Both approvals, by two different people. */
+    /** Both approvals. */
     protected function approveTakeoff(): void
     {
         $service = app(TakeoffApprovalService::class);

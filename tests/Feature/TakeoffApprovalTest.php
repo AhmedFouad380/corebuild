@@ -62,14 +62,15 @@ class TakeoffApprovalTest extends TestCase
         $this->assertArrayNotHasKey($this->stages[5]->id, ProjectSubPhase::locksFor($this->project->id));
     }
 
-    public function test_the_same_person_cannot_approve_both_sides(): void
+    public function test_one_person_with_both_permissions_can_approve_both_sides(): void
     {
         $this->approveDesignStages();
         $this->addTakeoff();
         $this->approvals->approve($this->project, 'site', $this->office);
-
-        $this->expectExceptionMessage('شخص تاني');
         $this->approvals->approve($this->project, 'office', $this->office);
+
+        $this->assertTrue($this->approvals->isApproved($this->project));
+        $this->assertSame('approved', $this->stage(4)->status);
     }
 
     public function test_each_side_needs_its_permission(): void
