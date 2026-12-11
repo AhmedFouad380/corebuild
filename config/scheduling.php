@@ -26,6 +26,20 @@ return [
     'design_fee_split' => [50, 30, 20],
 
     /*
+     * Execution phases built from the approved estimate (ExecutionPhasesBuilder) in a project
+     * with design: one phase per section, one stage per item, weighted by cost.
+     *
+     * design_share: weight of the design phases in the whole project once execution phases
+     * exist (the rest goes to execution). The opening and closing phases take a fixed share of
+     * the execution; the sections share what is left by cost.
+     */
+    'execution_phases' => [
+        'design_share' => 15,
+        'opening' => ['name' => 'استلام الموقع والتجهيز', 'weight' => 2, 'stages' => ['استلام الموقع ومحضر الحالة الحالية', 'تشوين الخامات الأولى وتجهيز الموقع']],
+        'closing' => ['name' => 'التشطيب النهائي والتسليم', 'weight' => 3, 'stages' => ['تنظيف نهائي ومعالجة الملاحظات', 'تسليم نهائي للعميل ومحضر الاستلام']],
+    ],
+
+    /*
      * Detailed schedule (DetailedScheduleService): sections run in these waves, one wave after
      * the other; sections in the same wave run side by side. A section missing here gets a wave
      * of its own at the end. An item without a daily output in the catalog takes its section's

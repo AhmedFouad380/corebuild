@@ -187,6 +187,9 @@ class DetailedScheduleService
             );
 
             StageCompletion::complete($project, StageCompletion::SCHEDULE_APPROVED, $by);
+
+            // Execution stages built from the estimate take the approved dates.
+            app(ExecutionPhasesBuilder::class)->syncDates($project);
         });
     }
 

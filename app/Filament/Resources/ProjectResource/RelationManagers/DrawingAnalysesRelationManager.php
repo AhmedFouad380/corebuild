@@ -52,8 +52,8 @@ class DrawingAnalysesRelationManager extends RelationManager
             ->poll(fn () => $this->getOwnerRecord()->drawingAnalyses()
                 ->whereIn('status', [DrawingAnalysisStatus::Pending, DrawingAnalysisStatus::Processing])
                 ->exists() ? '5s' : null)
-            ->description(ClaudeDrawingAnalyzer::isConfigured()
-                ? 'ارفع مساقط الـ 2D (PDF) وصور الـ 3D، وClaude هيقرا الأوض والأبعاد والفتحات والتشطيبات ويطلّع مسودة لاستمارة الحصر وأسئلة للحاجات الناقصة. المسودة ما بتأثرش على الكميات غير لما تراجعها.'
+            ->description(fn () => ClaudeDrawingAnalyzer::isConfigured()
+                ? ($this->designApproved() ? '✅ العميل وافق على التصميم كله: اضغط "حلّل التصميم المعتمد بـ Claude" وملفات الـ 2D والـ 3D المعتمدة هتتبعت كلها، وبعدها راجع المسودة معاه في المحادثة. ' : '').'ارفع مساقط الـ 2D (PDF) وصور الـ 3D، وClaude هيقرا الأوض والأبعاد والفتحات والتشطيبات ويطلّع مسودة لاستمارة الحصر وأسئلة للحاجات الناقصة. المسودة ما بتأثرش على الكميات غير لما تراجعها.'
                 : 'التحليل محتاج مفتاح Claude: ضيف ANTHROPIC_API_KEY في ملف .env على السيرفر.')
             ->columns([
                 Tables\Columns\TextColumn::make('created_at')
@@ -80,6 +80,7 @@ class DrawingAnalysesRelationManager extends RelationManager
             ])
             ->defaultSort('id', 'desc')
             ->headerActions([
+                $this->analyzeAction('analyze_design'),
                 $this->analyzeAction(),
             ])
             ->actions([
@@ -246,14 +247,23 @@ class DrawingAnalysesRelationManager extends RelationManager
             });
     }
 
-    private function analyzeAction(): Tables\Actions\Action
+    /**
+     * "analyze": any drawings. "analyze_design": shown once the client approved every design
+     * stage, with all the approved design files already ticked.
+     */
+    private function analyzeAction(string $name = 'analyze'): Tables\Actions\Action
     {
         $maxMb = (int) config('services.anthropic.max_upload_mb', 20);
+        $design = $name === 'analyze_design';
 
-        return Tables\Actions\Action::make('analyze')
-            ->label('تحليل رسومات')
+        return Tables\Actions\Action::make($name)
+            ->label($design ? 'حلّل التصميم المعتمد بـ Claude' : 'تحليل رسومات')
             ->icon('heroicon-o-sparkles')
-            ->color('primary')
+            ->color($design ? 'success' : ($this->designApproved() ? 'gray' : 'primary'))
+            ->visible(fn (): bool => ! $design || ($this->designApproved() && $this->approvedDesignFiles() !== []))
+            ->fillForm(fn () => $design
+                ? ['design_files' => array_keys($this->approvedDesignFiles()), 'kind' => 'both']
+                : ['kind' => '2d'])
             ->authorize(fn (): bool => (bool) auth()->user()?->can('run_drawing_analysis'))
             ->disabled(fn (): bool => ! ClaudeDrawingAnalyzer::isConfigured())
             ->modalHeading('تحليل رسومات المشروع بـ Claude')
@@ -331,6 +341,17 @@ class DrawingAnalysesRelationManager extends RelationManager
                     ->success()
                     ->send();
             });
+    }
+
+    /** Every stage the client approves (2D, 3D, full 2D) is approved. */
+    protected function designApproved(): bool
+    {
+        $stages = \App\Models\ProjectSubPhase::query()
+            ->whereIn('project_phase_id', $this->getOwnerRecord()->phases()->select('id'))
+            ->where('requires_client_approval', true)
+            ->pluck('status');
+
+        return $stages->isNotEmpty() && $stages->every(fn (string $status) => $status === 'approved');
     }
 
     /** @return array<string, string> path on the public disk => "deliverable – file name" */

@@ -165,7 +165,7 @@ class DetailedScheduleTest extends TestCase
         $this->schedule->approve($this->project->fresh(), auth()->user());
 
         $this->assertSame('approved', $this->stage(6)->status);
-        $this->assertSame(100.0, (float) $this->project->fresh()->phases()->get()->avg('progress_percentage'), 'every design stage is done');
+        $this->assertSame(100.0, (float) $this->project->fresh()->phases()->whereNull('source')->get()->avg('progress_percentage'), 'every design stage is done');
     }
 
     public function test_schedule_tab_generates_edits_and_approves(): void

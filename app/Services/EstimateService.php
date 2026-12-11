@@ -242,6 +242,9 @@ class EstimateService
 
                 // The design "BOQ" stage completes with the client's approval.
                 StageCompletion::complete($estimate->project->refresh(), StageCompletion::ESTIMATE_APPROVED, $by);
+
+                // A project with design gets its execution phases from the approved items.
+                ExecutionPhasesBuilder::buildQuietly($estimate->project->refresh(), $by);
             }
         });
     }

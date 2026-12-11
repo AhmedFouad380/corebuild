@@ -87,4 +87,33 @@ class ProjectCloneService
             ]);
         });
     }
+
+    /**
+     * A project with design starts with the design phases (visit, 2D, 3D, full 2D, takeoff and
+     * BOQ), whatever template was picked. Its execution phases come later, from the approved
+     * estimate (ExecutionPhasesBuilder). Returns false when it already has design phases.
+     */
+    public function addDesignStages(Project $project): bool
+    {
+        if (! $project->service_scope?->includesDesign() || $project->phases()->where('is_sequential', true)->exists()) {
+            return false;
+        }
+
+        (new \Database\Seeders\DesignProjectTemplateSeeder)->run();
+
+        $template = ProjectTemplate::query()
+            ->where('is_active', true)
+            ->where('service_scope', \App\Enums\ServiceScope::Design->value)
+            ->orderByRaw('name = ? desc', [\Database\Seeders\DesignProjectTemplateSeeder::NAME])
+            ->first();
+
+        if (! $template) {
+            return false;
+        }
+
+        $this->cloneTemplateToProject($project, $template);
+        $project->forceFill(['project_template_id' => $template->id])->saveQuietly();
+
+        return true;
+    }
 }

@@ -84,53 +84,82 @@ class ExecutionHandoverTest extends TestCase
         $this->assertStringContainsString('تنفيذ من الأول', $this->handover->blockers($project)[0]);
     }
 
-    public function test_starting_execution_adds_its_phases_after_design_and_links_the_boq(): void
+    public function test_the_approved_estimate_builds_the_execution_phases_and_starting_moves_them(): void
     {
         $this->finishDesign();
-        $designPhases = $this->project->phases()->count();
         $floor = ProjectItem::where('project_id', $this->project->id)->firstOrFail();
-        $this->assertSame('2027-04-01', $floor->planned_start->toDateString());
+        $designPhases = $this->project->phases()->whereNull('source')->count();
 
-        $this->handover->start($this->project, $this->executionTemplate, CarbonImmutable::parse('2027-05-01'), auth()->user());
+        // Built when the client approved the estimate: opening, flooring, closing.
+        $built = $this->project->phases()->where('source', 'estimate')->orderBy('order_index')->get();
+        $this->assertSame(['استلام الموقع والتجهيز', 'أعمال الأرضيات', 'التشطيب النهائي والتسليم'], $built->pluck('name')->all());
+        $this->assertSame($designPhases + 1, $built->first()->order_index, 'after the design phases');
+        $this->assertFalse($built->first()->is_sequential);
+
+        $floorStage = $floor->fresh()->subPhase;
+        $this->assertSame($floor->id, $floorStage->project_item_id);
+        $this->assertSame($floorStage->id, BudgetLine::where('project_item_id', $floor->id)->value('project_sub_phase_id'));
+        $this->assertSame('2027-04-01', $floorStage->start_date->toDateString(), 'dates from the approved schedule');
+        $this->assertSame('2027-04-10', $floorStage->expected_end_date->toDateString());
+
+        $this->handover->start($this->project, null, CarbonImmutable::parse('2027-05-01'), auth()->user());
         $project = $this->project->fresh();
 
         $this->assertSame(ServiceScope::DesignExecution, $project->service_scope, 'a design-only client who goes on to execution');
         $this->assertSame('2027-05-01', $project->execution_started_at->toDateString());
         $this->assertSame('in_progress', $project->status);
-
-        $execution = $project->phases()->where('name', 'التشطيبات')->firstOrFail();
-        $this->assertSame($designPhases + 1, $execution->order_index, 'after the design phases');
-        $this->assertFalse($execution->is_sequential);
-
-        $floorStage = $execution->subPhases()->where('name', 'أرضيات')->firstOrFail();
-        $this->assertSame($floorStage->id, $floor->fresh()->project_sub_phase_id);
-        $this->assertSame($floorStage->id, BudgetLine::where('project_item_id', $floor->id)->value('project_sub_phase_id'));
+        $this->assertSame($built->count(), $project->phases()->where('source', 'estimate')->count(), 'no template phases added');
+        $this->assertSame(0, $project->phases()->where('name', 'التشطيبات')->count());
 
         $this->assertSame('2027-05-01', $floor->fresh()->planned_start->toDateString(), 'the schedule moves to the real start');
+        $this->assertSame('2027-05-01', $floorStage->fresh()->start_date->toDateString(), 'and the stage with it');
+        $this->assertSame('2027-05-01', $built[1]->fresh()->start_date->toDateString());
         $this->assertNotNull($project->schedule_approved_at, 'and stays approved');
         $this->assertSame('2027-05-10', $project->expected_end_date->toDateString(), 'flooring default: 10 days');
 
         // Execution stages are not chained: any of them can start.
-        $execution->subPhases()->where('name', 'دهانات')->first()->startWork('2027-05-01', 10);
+        $built->last()->subPhases()->first()->startWork('2027-05-01', 2);
         $this->assertSame([], ProjectSubPhase::locksFor($project->id));
+    }
+
+    public function test_projects_without_built_phases_still_start_from_a_template(): void
+    {
+        $this->finishDesign();
+        $this->project->phases()->where('source', 'estimate')->get()->each->forceDelete();
+        $designPhases = $this->project->phases()->count();
+        $floor = ProjectItem::where('project_id', $this->project->id)->firstOrFail();
+
+        $this->expectExceptionMessage('مراحل التنفيذ لسه ما اتبنتش');
+        try {
+            $this->handover->start($this->project->fresh(), null, CarbonImmutable::parse('2027-05-01'), auth()->user());
+        } finally {
+            $this->handover->start($this->project->fresh(), $this->executionTemplate, CarbonImmutable::parse('2027-05-01'), auth()->user());
+
+            $execution = $this->project->fresh()->phases()->where('name', 'التشطيبات')->firstOrFail();
+            $this->assertSame($designPhases + 1, $execution->order_index);
+            $floorStage = $execution->subPhases()->where('name', 'أرضيات')->firstOrFail();
+            $this->assertSame($floorStage->id, $floor->fresh()->project_sub_phase_id);
+            $this->assertSame($floorStage->id, BudgetLine::where('project_item_id', $floor->id)->value('project_sub_phase_id'));
+        }
     }
 
     public function test_execution_starts_once(): void
     {
         $this->finishDesign();
-        $this->handover->start($this->project, $this->executionTemplate, CarbonImmutable::parse('2027-05-01'), auth()->user());
+        $this->handover->start($this->project, null, CarbonImmutable::parse('2027-05-01'), auth()->user());
 
         $this->expectExceptionMessage('التنفيذ بدأ خلاص');
-        $this->handover->start($this->project->fresh(), $this->executionTemplate, CarbonImmutable::parse('2027-05-01'), auth()->user());
+        $this->handover->start($this->project->fresh(), null, CarbonImmutable::parse('2027-05-01'), auth()->user());
     }
 
     public function test_a_design_template_cannot_be_used_for_execution(): void
     {
         $this->finishDesign();
+        $this->project->phases()->where('source', 'estimate')->get()->each->forceDelete();
         $design = ProjectTemplate::where('service_scope', ServiceScope::Design->value)->firstOrFail();
 
         $this->expectExceptionMessage('قالب تنفيذ');
-        $this->handover->start($this->project, $design, CarbonImmutable::parse('2027-05-01'), auth()->user());
+        $this->handover->start($this->project->fresh(), $design, CarbonImmutable::parse('2027-05-01'), auth()->user());
     }
 
     public function test_project_page_button_starts_execution(): void
@@ -139,7 +168,7 @@ class ExecutionHandoverTest extends TestCase
 
         Livewire::test(ViewProject::class, ['record' => $this->project->getRouteKey()])
             ->assertActionVisible('start_execution')
-            ->callAction('start_execution', ['template_id' => $this->executionTemplate->id, 'start' => '2027-05-01'])
+            ->callAction('start_execution', ['start' => '2027-05-01']) // no template: phases built from the estimate
             ->assertHasNoActionErrors()
             ->assertActionHidden('start_execution');
 
@@ -183,8 +212,9 @@ class ExecutionHandoverTest extends TestCase
         $this->assertSame(30000.0, $this->balanceOf($company), 'the design fee is company revenue');
         $this->assertSame([], $this->handover->blockers($this->project->fresh()));
 
-        $this->handover->start($this->project->fresh(), $this->executionTemplate, CarbonImmutable::parse('2027-05-01'), auth()->user());
+        $this->handover->start($this->project->fresh(), null, CarbonImmutable::parse('2027-05-01'), auth()->user());
         $this->assertSame(ServiceScope::DesignExecution, $this->project->fresh()->service_scope);
+        $this->assertSame(100.0, round((float) $this->project->fresh()->phases()->sum('weight'), 2), 'design and execution share the project');
     }
 
     private function makeDesignProjectRecord()

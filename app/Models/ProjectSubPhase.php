@@ -15,6 +15,7 @@ class ProjectSubPhase extends Model
 
     protected $fillable = [
         'project_phase_id',
+        'project_item_id',
         'assigned_to',
         'name',
         'description',
@@ -402,5 +403,10 @@ class ProjectSubPhase extends Model
             'is_delayed' => false,
         ];
     }
-}
 
+    /** The project item this execution stage was built for (ExecutionPhasesBuilder). */
+    public function projectItem()
+    {
+        return $this->belongsTo(ProjectItem::class);
+    }
+}

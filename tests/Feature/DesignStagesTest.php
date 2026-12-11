@@ -251,12 +251,13 @@ class DesignStagesTest extends TestCase
                 'area_m2' => 120,
                 'status' => 'planned',
             ])
-            ->assertFormSet(['project_template_id' => $this->template()->id])
+            ->assertFormSet(['project_template_id' => null]) // no template to pick: design phases come on their own
             ->call('create')
             ->assertHasNoFormErrors();
 
         $project = Project::where('project_code', 'PRJ-DESIGN-1')->firstOrFail();
         $this->assertSame(ServiceScope::Design, $project->service_scope);
+        $this->assertSame($this->template()->id, $project->project_template_id);
         $this->assertSame('120.00', $project->area_m2);
         $this->assertCount(7, ProjectSubPhase::sequentialChain($project->id));
     }

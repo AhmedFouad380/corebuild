@@ -95,6 +95,14 @@ class ProjectResource extends Resource
                             ->live()
                             ->afterStateUpdated(function ($state, Forms\Get $get, Forms\Set $set) {
                                 // Suggest the template made for this scope, unless one is already picked.
+                                // Projects with design get their phases on their own (see CreateProject).
+                                $scope = $state instanceof ServiceScope ? $state : ServiceScope::tryFrom((string) $state);
+                                if ($scope?->includesDesign()) {
+                                    $set('project_template_id', null);
+
+                                    return;
+                                }
+
                                 if (blank($get('project_template_id')) && filled($state)) {
                                     $set('project_template_id', ProjectTemplate::query()
                                         ->where('is_active', true)
@@ -113,7 +121,14 @@ class ProjectResource extends Resource
                             ->relationship('template', 'name')
                             ->searchable()
                             ->preload()
+                            ->visible(fn (Forms\Get $get, string $operation) => $operation !== 'create'
+                                || ! ServiceScope::tryFrom((string) ($get('service_scope') instanceof ServiceScope ? $get('service_scope')->value : $get('service_scope')))?->includesDesign())
                             ->helperText('يمكنك اختيار قالب لاستنساخ المراحل والأسئلة تلقائياً لهذا المشروع'),
+                        Forms\Components\Placeholder::make('design_phases_note')
+                            ->label('المراحل')
+                            ->visible(fn (Forms\Get $get, string $operation) => $operation === 'create'
+                                && (bool) ServiceScope::tryFrom((string) ($get('service_scope') instanceof ServiceScope ? $get('service_scope')->value : $get('service_scope')))?->includesDesign())
+                            ->content('مراحل التصميم (المعاينة، 2D، 3D، 2D الكامل، الحصر والمقايسة) هتتضاف لوحدها. مراحل التنفيذ وبنودها بتتبني من المقايسة لما العميل يوافق عليها.'),
                         Forms\Components\Select::make('project_manager_id')
                             ->label('مدير المشروع / المهندس المشرف')
                             ->relationship('projectManager', 'name')

@@ -20,6 +20,8 @@ class ProjectPhase extends Model
         'progress_percentage',
         'order_index',
         'is_sequential',
+        'source',
+        'section',
         'start_date',
         'end_date',
         'status',

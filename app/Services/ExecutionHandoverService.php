@@ -50,7 +50,11 @@ class ExecutionHandoverService
         return $blockers;
     }
 
-    public function start(Project $project, ProjectTemplate $template, CarbonImmutable $start, User $by): void
+    /**
+     * Starts execution. A project whose execution phases were built from the estimate needs no
+     * template; otherwise the template's phases are added (projects from before the builder).
+     */
+    public function start(Project $project, ?ProjectTemplate $template, CarbonImmutable $start, User $by): void
     {
         if (! $by->can('clone_templates') || ! $by->can('edit_projects')) {
             throw BusinessRuleException::locked('ليس لديك صلاحية بدء التنفيذ.');
@@ -60,15 +64,25 @@ class ExecutionHandoverService
             throw BusinessRuleException::locked(implode(' ', $blockers));
         }
 
-        if ($template->service_scope === ServiceScope::Design) {
+        $builder = app(ExecutionPhasesBuilder::class);
+        $built = $builder->hasGeneratedPhases($project);
+
+        if (! $built && $template === null) {
+            throw BusinessRuleException::locked('مراحل التنفيذ لسه ما اتبنتش من المقايسة. ابنيها من تاب المراحل، أو اختار قالب.');
+        }
+
+        if (! $built && $template->service_scope === ServiceScope::Design) {
             throw BusinessRuleException::locked('اختار قالب تنفيذ، مش قالب تصميم.');
         }
 
-        DB::transaction(function () use ($project, $template, $start, $by) {
-            app(ProjectCloneService::class)->cloneTemplateToProject($project, $template);
+        DB::transaction(function () use ($project, $template, $start, $by, $built, $builder) {
+            if (! $built) {
+                app(ProjectCloneService::class)->cloneTemplateToProject($project, $template);
+            }
 
             $linked = $this->linkItems($project);
             $this->shiftSchedule($project, $start);
+            $builder->syncDates($project);
 
             $project->forceFill([
                 'service_scope' => ServiceScope::DesignExecution,
@@ -81,7 +95,10 @@ class ExecutionHandoverService
                 projectId: $project->id,
                 eventType: 'update',
                 title: 'بدء التنفيذ',
-                description: "مراحل التنفيذ من قالب [{$template->name}] اتضافت بعد التصميم، و{$linked} بند اتربط بمرحلته. بداية التنفيذ: {$start->format('d/m/Y')}.",
+                description: ($built
+                    ? 'مراحل التنفيذ المبنية من المقايسة اتنقلت لتاريخ البداية الحقيقي.'
+                    : "مراحل التنفيذ من قالب [{$template->name}] اتضافت بعد التصميم، و{$linked} بند اتربط بمرحلته.")
+                    ." بداية التنفيذ: {$start->format('d/m/Y')}.",
                 userId: $by->id,
             );
         });

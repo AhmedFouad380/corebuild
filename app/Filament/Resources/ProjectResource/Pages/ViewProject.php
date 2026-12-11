@@ -7,6 +7,7 @@ use App\Filament\Resources\ProjectResource\Widgets\ProjectPhasesCardsWidget;
 use App\Enums\ServiceScope;
 use App\Models\ProjectTemplate;
 use App\Services\ExecutionHandoverService;
+use App\Services\ExecutionPhasesBuilder;
 use App\Services\InitialScheduleService;
 use Carbon\CarbonImmutable;
 use Filament\Forms;
@@ -41,7 +42,9 @@ class ViewProject extends ViewRecord
                 ->authorize(fn (): bool => (bool) auth()->user()?->can('clone_templates') && (bool) auth()->user()?->can('edit_projects'))
                 ->visible(fn (): bool => (bool) $this->record->service_scope?->includesDesign() && $this->record->execution_started_at === null)
                 ->modalHeading('بدء التنفيذ في نفس المشروع')
-                ->modalDescription('مراحل التنفيذ هتتضاف بعد مراحل التصميم، وبنود المقايسة وميزانيتها هتترتبط بمراحلها، والجدول التفصيلي المعتمد هيتنقل لتاريخ البداية.')
+                ->modalDescription(fn () => app(ExecutionPhasesBuilder::class)->hasGeneratedPhases($this->record)
+                    ? 'مراحل التنفيذ اتبنت من المقايسة المعتمدة، والجدول التفصيلي المعتمد هيتنقل لتاريخ البداية.'
+                    : 'مراحل التنفيذ هتتضاف من القالب بعد مراحل التصميم، وبنود المقايسة وميزانيتها هتترتبط بمراحلها، والجدول التفصيلي المعتمد هيتنقل لتاريخ البداية.')
                 ->form(fn () => [
                     Forms\Components\Placeholder::make('blockers')
                         ->label('لسه ناقص')
@@ -55,6 +58,7 @@ class ViewProject extends ViewRecord
                             ->where('is_active', true)
                             ->where(fn ($q) => $q->whereNull('service_scope')->orWhere('service_scope', '!=', ServiceScope::Design->value))
                             ->pluck('name', 'id'))
+                        ->visible(fn () => ! app(ExecutionPhasesBuilder::class)->hasGeneratedPhases($this->record))
                         ->required(),
                     Forms\Components\DatePicker::make('start')
                         ->label('بداية التنفيذ')
@@ -65,7 +69,7 @@ class ViewProject extends ViewRecord
                 ->action(function (array $data) {
                     app(ExecutionHandoverService::class)->start(
                         $this->record,
-                        ProjectTemplate::findOrFail($data['template_id']),
+                        filled($data['template_id'] ?? null) ? ProjectTemplate::findOrFail($data['template_id']) : null,
                         CarbonImmutable::parse($data['start']),
                         auth()->user(),
                     );

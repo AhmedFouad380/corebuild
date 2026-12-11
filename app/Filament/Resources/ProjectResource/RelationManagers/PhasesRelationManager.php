@@ -232,6 +232,20 @@ class PhasesRelationManager extends RelationManager
             ])
             ->defaultSort('order_index')
             ->headerActions([
+                Tables\Actions\Action::make('build_execution_phases')
+                    ->label(fn () => app(\App\Services\ExecutionPhasesBuilder::class)->hasGeneratedPhases($this->getOwnerRecord())
+                        ? 'تحديث مراحل التنفيذ من المقايسة'
+                        : 'بناء مراحل التنفيذ من المقايسة')
+                    ->icon('heroicon-o-sparkles')
+                    ->color('warning')
+                    ->authorize(fn (): bool => (bool) auth()->user()?->can('create_phases'))
+                    ->visible(fn () => app(\App\Services\ExecutionPhasesBuilder::class)->blocker($this->getOwnerRecord()) === null)
+                    ->requiresConfirmation()
+                    ->modalDescription('مرحلة لكل باب في المقايسة المعتمدة (بترتيب التنفيذ)، وجواها بند لكل نوع شغل بوزنه من التكلفة ومدته من الجدول التفصيلي، ومرحلة استلام موقع في الأول وتسليم في الآخر. البنود اللي اتبنت قبل كده بتتحدث مكانها.')
+                    ->action(function () {
+                        $result = app(\App\Services\ExecutionPhasesBuilder::class)->build($this->getOwnerRecord(), auth()->user());
+                        Notification::make()->success()->title("اتبنت {$result['phases']} مرحلة و{$result['stages']} بند")->send();
+                    }),
                 Tables\Actions\CreateAction::make(),
             ])
             ->actions([

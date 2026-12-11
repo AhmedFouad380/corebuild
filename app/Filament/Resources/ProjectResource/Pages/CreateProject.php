@@ -15,6 +15,12 @@ class CreateProject extends CreateRecord
     {
         $project = $this->record;
 
+        // Design comes first in any project with design; its execution phases are built later
+        // from the approved estimate.
+        if (app(ProjectCloneService::class)->addDesignStages($project)) {
+            return;
+        }
+
         if ($project->template && $project->phases()->doesntExist() && auth()->user()?->can('clone_templates')) {
             app(ProjectCloneService::class)->cloneTemplateToProject($project, $project->template);
         }
