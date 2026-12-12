@@ -6,6 +6,7 @@ use App\Filament\Resources\PayrollResource\Pages;
 use App\Filament\Resources\PayrollResource\RelationManagers\ItemsRelationManager;
 use App\Models\Payroll;
 use App\Models\Treasury;
+use App\Services\PayrollService;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -100,6 +101,7 @@ class PayrollResource extends Resource
                             ->helperText('يتم الخصم من خزينة الشركة ورأس المال'),
 
                         Forms\Components\Select::make('status')
+                            ->hiddenOn('create')
                             ->label('حالة المسير')
                             ->options([
                                 'draft' => 'مسودة (قيد الإعداد)',
@@ -115,11 +117,24 @@ class PayrollResource extends Resource
                             ->required(),
 
                         Forms\Components\DatePicker::make('payment_date')
+                            ->hiddenOn('create')
                             ->label('تاريخ الصرف الفعلي')
                             ->default(now()),
                     ])->columns(3),
 
+                Forms\Components\Section::make('الموظفين ومرتباتهم في الشهر ده')
+                    ->description('ده اللي هيتصرف لكل موظف حسب مرتبه، وأقساط السلف المستحقة بتتخصم لوحدها. بعد الإنشاء تقدر تضيف مكافآت أو جزاءات لأي موظف.')
+                    ->visibleOn('create')
+                    ->schema([
+                        Forms\Components\Placeholder::make('preview')
+                            ->hiddenLabel()
+                            ->content(fn (Forms\Get $get) => view('filament.payroll.preview', [
+                                'rows' => app(PayrollService::class)->preview((int) $get('month') ?: (int) now()->month, (int) $get('year') >= 2000 ? (int) $get('year') : (int) now()->year),
+                            ])),
+                    ]),
+
                 Forms\Components\Section::make('الإجماليات والملخص المالي للمسير')
+                    ->hiddenOn('create')
                     ->schema([
                         Forms\Components\TextInput::make('total_basic_salaries')
                             ->label('إجمالي الرواتب الأساسية')

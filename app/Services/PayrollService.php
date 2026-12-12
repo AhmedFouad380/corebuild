@@ -7,6 +7,7 @@ use App\Models\AdvanceInstallment;
 use App\Models\Employee;
 use App\Models\Payroll;
 use App\Models\PayrollItem;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -73,19 +74,7 @@ class PayrollService
 
         $deducted = 0.0;
         if ($employee) {
-            $due = AdvanceInstallment::query()
-                ->where('status', 'pending')
-                ->whereNull('payroll_item_id')
-                ->whereDate('due_date', '<=', $payroll->period()->endOfMonth())
-                ->whereHas('advance', fn ($q) => $q->where('employee_id', $employee->id)->where('status', 'disbursed'))
-                ->orderBy('due_date')
-                ->orderBy('id')
-                ->get();
-
-            foreach ($due as $installment) {
-                if ($deducted + (float) $installment->amount > $available + 0.001) {
-                    break;
-                }
+            foreach ($this->fittingInstallments($employee->id, $payroll->period(), $available) as $installment) {
                 $installment->update(['payroll_item_id' => $item->id]);
                 $deducted += (float) $installment->amount;
             }
@@ -95,6 +84,61 @@ class PayrollService
         $item->advance_deduction = round($deducted, 2);
         $item->net_salary = round(max(0, $available - $deducted), 2);
         $item->save();
+    }
+
+    /**
+     * What the payroll of a month would pay, worked out without saving anything: one row per
+     * employee on staff, with the installments that would be deducted.
+     *
+     * @return list<array{employee: Employee, gross: float, fixed: float, advance: float, postponed: float, net: float}>
+     */
+    public function preview(int $month, int $year): array
+    {
+        $period = CarbonImmutable::create($year, $month, 1);
+        $rows = [];
+
+        foreach (Employee::query()->payableIn($period)->orderBy('name')->get() as $employee) {
+            $gross = $employee->grossSalary();
+            $available = $gross - (float) $employee->fixed_deductions;
+            $advance = round($this->fittingInstallments($employee->id, $period, $available)->sum('amount'), 2);
+            $due = round($this->dueInstallments($employee->id, $period)->sum('amount'), 2);
+
+            $rows[] = [
+                'employee' => $employee,
+                'gross' => $gross,
+                'fixed' => (float) $employee->fixed_deductions,
+                'advance' => $advance,
+                'postponed' => round($due - $advance, 2),
+                'net' => round(max(0, $available - $advance), 2),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /** Pending installments of the employee due by the end of the month and not on a payroll yet. */
+    private function dueInstallments(int $employeeId, CarbonImmutable $period)
+    {
+        return AdvanceInstallment::query()
+            ->where('status', 'pending')
+            ->whereNull('payroll_item_id')
+            ->whereDate('due_date', '<=', $period->endOfMonth())
+            ->whereHas('advance', fn ($q) => $q->where('employee_id', $employeeId)->where('status', 'disbursed'))
+            ->orderBy('due_date')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /** The due installments, oldest first, as long as together they fit in what the month pays. */
+    private function fittingInstallments(int $employeeId, CarbonImmutable $period, float $available)
+    {
+        $total = 0.0;
+
+        return $this->dueInstallments($employeeId, $period)->takeWhile(function (AdvanceInstallment $installment) use (&$total, $available) {
+            $total += (float) $installment->amount;
+
+            return $total <= $available + 0.001;
+        })->values();
     }
 
     /**

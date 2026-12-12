@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\TreasuryPurpose;
+use App\Filament\Resources\PayrollResource;
 use App\Models\Employee;
 use App\Models\EmployeeAdvance;
 use App\Models\Payroll;
@@ -183,5 +184,34 @@ class PayrollTest extends TestCase
         $this->get(route('payrolls.print', ['payroll' => $payroll, 'format' => 'xlsx']))->assertOk()->assertDownload();
 
         $this->actingAs($this->userWithRole('worker'))->get(route('payrolls.print', $payroll))->assertForbidden();
+    }
+
+    public function test_the_create_page_lists_the_employees_and_what_they_will_get(): void
+    {
+        $ali = $this->employee(8_000, 1_000, 300, ['name' => 'علي حسن']);
+        $this->employee(5_000, extra: ['name' => 'كريم عادل']);
+        $this->advance($ali, 1_000, 2, now()->startOfMonth()->toDateString());
+
+        $this->get(PayrollResource::getUrl('create'))
+            ->assertOk()
+            ->assertSee('علي حسن')
+            ->assertSee('كريم عادل')
+            ->assertSee('8,200.00')   // 8,000 + 1,000 - 300 - 500
+            ->assertSee('13,200.00'); // with كريم's 5,000
+    }
+
+    public function test_the_preview_matches_the_payroll_that_gets_created(): void
+    {
+        $ali = $this->employee(3_000, 500, 200);
+        $this->employee(6_000);
+        $this->advance($ali, 2_000, 2, '2027-01-01');
+        $this->advance($ali, 9_000, 1, '2027-01-01');
+
+        $preview = app(PayrollService::class)->preview(1, 2027);
+        $payroll = $this->payroll(1);
+
+        $this->assertSame(array_sum(array_column($preview, 'net')), (float) $payroll->net_total);
+        $this->assertSame(array_sum(array_column($preview, 'advance')), (float) $payroll->total_advance_deductions);
+        $this->assertSame(9_000.0, array_sum(array_column($preview, 'postponed')));
     }
 }
