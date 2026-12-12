@@ -1,12 +1,12 @@
 <?php
 
+use App\Http\Controllers\ClientLoginController;
 use App\Http\Controllers\EstimatePrintController;
 use App\Http\Controllers\StatementPrintController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+Route::view('/', 'home')->name('home');
+Route::post('/client-login', ClientLoginController::class)->middleware('guest')->name('client.login');
 
 Route::get('/estimates/{estimate}/print', EstimatePrintController::class)
     ->middleware('auth')
