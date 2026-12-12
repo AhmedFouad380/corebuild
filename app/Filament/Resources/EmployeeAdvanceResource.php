@@ -4,8 +4,9 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\EmployeeAdvanceResource\Pages;
 use App\Filament\Resources\EmployeeAdvanceResource\RelationManagers\InstallmentsRelationManager;
+use App\Models\Employee;
 use App\Models\EmployeeAdvance;
-use App\Models\User;
+use App\Models\Treasury;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -18,10 +19,23 @@ class EmployeeAdvanceResource extends Resource
     protected static ?string $model = EmployeeAdvance::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-credit-card';
+
     protected static ?string $modelLabel = 'سلفة موظف';
+
     protected static ?string $pluralModelLabel = 'سلف وأقساط الموظفين';
+
     protected static ?string $navigationGroup = 'شؤون الموظفين والرواتب';
+
     protected static ?int $navigationSort = 2;
+
+    public const STATUSES = [
+        'pending' => 'بانتظار الموافقة',
+        'approved' => 'معتمدة',
+        'disbursed' => 'جاري السداد',
+        'completed' => 'اتسددت بالكامل',
+        'rejected' => 'مرفوضة',
+        'cancelled' => 'ملغاة',
+    ];
 
     public static function form(Form $form): Form
     {
@@ -35,12 +49,21 @@ class EmployeeAdvanceResource extends Resource
                             ->dehydrated(false)
                             ->placeholder('تلقائي عند الحفظ (ADV-...)'),
 
-                        Forms\Components\Select::make('user_id')
+                        Forms\Components\Select::make('employee_id')
                             ->label('الموظف')
-                            ->options(User::whereDoesntHave('roles', fn ($q) => $q->where('name', 'client'))->pluck('name', 'id'))
+                            ->relationship('employee', 'name', fn ($query) => $query->where('is_active', true))
                             ->searchable()
                             ->preload()
-                            ->required(),
+                            ->required()
+                            ->live()
+                            ->helperText(function (Forms\Get $get) {
+                                $employee = Employee::find($get('employee_id'));
+
+                                return $employee
+                                    ? 'صافي مرتبه في الشهر '.number_format($employee->fixedNetSalary(), 0).' ج.م'
+                                        .($employee->advancesBalance() > 0 ? ' · عليه سلف باقي منها '.number_format($employee->advancesBalance(), 0).' ج.م' : '')
+                                    : null;
+                            }),
 
                         Forms\Components\DatePicker::make('request_date')
                             ->label('تاريخ الطلب')
@@ -56,7 +79,7 @@ class EmployeeAdvanceResource extends Resource
                             ->afterStateUpdated(function ($state, Forms\Get $get, Forms\Set $set) {
                                 $count = max(1, (int) $get('installments_count'));
                                 if ($state) {
-                                    $set('monthly_installment', round((float)$state / $count, 2));
+                                    $set('monthly_installment', round((float) $state / $count, 2));
                                 }
                             }),
 
@@ -130,7 +153,7 @@ class EmployeeAdvanceResource extends Resource
                         Forms\Components\Select::make('treasury_id')
                             ->label('الخزينة المنصرف منها السلفة')
                             ->relationship('treasury', 'name')
-                            ->default(fn () => \App\Models\Treasury::getCompanyMainTreasury()?->id)
+                            ->default(fn () => Treasury::getCompanyMainTreasury()?->id)
                             ->searchable()
                             ->preload()
                             ->required()
@@ -171,7 +194,7 @@ class EmployeeAdvanceResource extends Resource
                     ->badge()
                     ->color('primary'),
 
-                Tables\Columns\TextColumn::make('user.name')
+                Tables\Columns\TextColumn::make('employee.name')
                     ->label('الموظف')
                     ->searchable()
                     ->sortable()
@@ -232,9 +255,11 @@ class EmployeeAdvanceResource extends Resource
             ])
             ->defaultSort('created_at', 'desc')
             ->filters([
-                Tables\Filters\SelectFilter::make('user_id')
+                Tables\Filters\SelectFilter::make('employee_id')
                     ->label('الموظف')
-                    ->options(User::whereDoesntHave('roles', fn ($q) => $q->where('name', 'client'))->pluck('name', 'id')),
+                    ->relationship('employee', 'name')
+                    ->searchable()
+                    ->preload(),
                 Tables\Filters\SelectFilter::make('status')
                     ->label('الحالة')
                     ->options([
@@ -257,7 +282,7 @@ class EmployeeAdvanceResource extends Resource
                     ->modalHeading('اعتماد السلفة وتوليد جدول الأقساط')
                     ->modalDescription('سيتم تحويل حالة السلفة إلى "مصروفة" وتوليد جدول الأقساط تلقائياً للخصم من الرواتب.')
                     ->action(function (EmployeeAdvance $record) {
-                        $treasury = $record->treasury ?? \App\Models\Treasury::getCompanyMainTreasury();
+                        $treasury = $record->treasury ?? Treasury::getCompanyMainTreasury();
 
                         $record->update([
                             'status' => 'disbursed',

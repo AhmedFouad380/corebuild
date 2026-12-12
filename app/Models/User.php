@@ -110,19 +110,10 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
         return $this->hasOne(Client::class);
     }
 
-    public function salaryProfile()
+    /** The payroll record of this user, when the user is also an employee. */
+    public function employee()
     {
-        return $this->hasOne(UserSalaryProfile::class);
-    }
-
-    public function advances()
-    {
-        return $this->hasMany(EmployeeAdvance::class);
-    }
-
-    public function payrollItems()
-    {
-        return $this->hasMany(PayrollItem::class);
+        return $this->hasOne(Employee::class);
     }
 
     public function companyExpenses()

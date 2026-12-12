@@ -13,6 +13,8 @@ class EditPayroll extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            PayrollResource::printAction(Actions\Action::class),
+            PayrollResource::recalculateAction(Actions\Action::class),
             Actions\DeleteAction::make(),
         ];
     }

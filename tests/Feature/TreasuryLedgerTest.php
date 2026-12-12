@@ -9,12 +9,12 @@ use App\Enums\TreasuryTransactionType;
 use App\Exceptions\BusinessRuleException;
 use App\Models\ClientPayment;
 use App\Models\CompanyExpense;
+use App\Models\Employee;
 use App\Models\EmployeeAdvance;
 use App\Models\Payroll;
 use App\Models\ProjectExpense;
 use App\Models\Treasury;
 use App\Models\TreasuryTransaction;
-use App\Models\UserSalaryProfile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\BuildsFinanceFixtures;
@@ -194,8 +194,7 @@ class TreasuryLedgerTest extends TestCase
 
     public function test_payroll_is_paid_only_through_mark_as_paid(): void
     {
-        $employee = $this->userWithRole('worker');
-        UserSalaryProfile::create(['user_id' => $employee->id, 'basic_salary' => 8_000, 'is_active' => true]);
+        Employee::create(['name' => 'موظف', 'basic_salary' => 8_000, 'is_active' => true]);
 
         $payroll = Payroll::create(['title' => 'رواتب', 'month' => 9, 'year' => 2026, 'status' => 'draft']);
         $payroll->generateForEmployees();
@@ -213,7 +212,7 @@ class TreasuryLedgerTest extends TestCase
     public function test_advance_disbursement_and_cash_repayment(): void
     {
         $advance = EmployeeAdvance::create([
-            'user_id' => $this->userWithRole('worker')->id,
+            'employee_id' => Employee::create(['name' => 'موظف', 'basic_salary' => 5_000])->id,
             'amount' => 6_000,
             'request_date' => now(),
             'installments_count' => 3,

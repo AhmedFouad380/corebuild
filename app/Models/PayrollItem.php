@@ -14,7 +14,7 @@ class PayrollItem extends Model
 
     protected $fillable = [
         'payroll_id',
-        'user_id',
+        'employee_id',
         'basic_salary',
         'housing_allowance',
         'transportation_allowance',
@@ -59,6 +59,11 @@ class PayrollItem extends Model
 
         static::saving($guard);
         static::deleting($guard);
+
+        // Its advance installments go back to waiting for the next payroll.
+        static::deleting(function (PayrollItem $item) {
+            AdvanceInstallment::where('payroll_item_id', $item->id)->where('status', 'pending')->update(['payroll_item_id' => null]);
+        });
     }
 
     public function payroll(): BelongsTo
@@ -66,9 +71,21 @@ class PayrollItem extends Model
         return $this->belongsTo(Payroll::class);
     }
 
-    public function user(): BelongsTo
+    public function employee(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(Employee::class)->withTrashed();
+    }
+
+    /** Basic salary plus every allowance column. */
+    public function allowancesTotal(): float
+    {
+        return round((float) $this->housing_allowance + (float) $this->transportation_allowance + (float) $this->other_allowances, 2);
+    }
+
+    /** Fixed deductions, penalties and advance installments together. */
+    public function deductionsTotal(): float
+    {
+        return round((float) $this->fixed_deductions + (float) $this->penalties_amount + (float) $this->advance_deduction, 2);
     }
 
     public function installments(): HasMany

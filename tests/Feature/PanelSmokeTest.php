@@ -6,11 +6,13 @@ use App\Enums\TreasuryPurpose;
 use App\Filament\Pages\FinancialReportPage;
 use App\Filament\Resources\CompanyExpenseResource;
 use App\Filament\Resources\EmployeeAdvanceResource;
+use App\Filament\Resources\EmployeeResource;
 use App\Filament\Resources\PayrollResource;
 use App\Filament\Resources\ProjectExpenseResource;
 use App\Filament\Resources\TreasuryResource;
 use App\Filament\Widgets\StatsOverviewWidget;
 use App\Models\CompanyExpense;
+use App\Models\Employee;
 use App\Models\EmployeeAdvance;
 use App\Models\Payroll;
 use App\Models\ProjectExpense;
@@ -61,9 +63,10 @@ class PanelSmokeTest extends TestCase
             ]),
             PayrollResource::class => Payroll::create(['title' => 'رواتب', 'month' => 1, 'year' => 2026]),
             EmployeeAdvanceResource::class => EmployeeAdvance::create([
-                'user_id' => auth()->id(), 'amount' => 100, 'request_date' => now(),
+                'employee_id' => Employee::create(['name' => 'موظف', 'basic_salary' => 5_000])->id, 'amount' => 100, 'request_date' => now(),
             ]),
             TreasuryResource::class => $treasury,
+            EmployeeResource::class => Employee::create(['name' => 'محاسب', 'basic_salary' => 6_000]),
         ];
 
         foreach ($records as $resource => $record) {

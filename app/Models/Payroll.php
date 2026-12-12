@@ -7,7 +7,9 @@ use App\Enums\TreasuryTransactionType;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Concerns\GuardsStatusPermissions;
 use App\Models\Concerns\PostsToTreasury;
+use App\Services\PayrollService;
 use App\Support\TreasuryPosting;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,7 +19,7 @@ use Illuminate\Support\Facades\DB;
 
 class Payroll extends Model
 {
-    use HasFactory, SoftDeletes, PostsToTreasury, GuardsStatusPermissions;
+    use GuardsStatusPermissions, HasFactory, PostsToTreasury, SoftDeletes;
 
     /** Set while markAsPaid() runs: it is the only way a payroll becomes "paid". */
     private bool $settling = false;
@@ -59,7 +61,7 @@ class Payroll extends Model
     {
         static::creating(function ($payroll) {
             if (empty($payroll->reference_number)) {
-                $payroll->reference_number = 'PAY-' . sprintf('%04d%02d', $payroll->year, $payroll->month);
+                $payroll->reference_number = 'PAY-'.sprintf('%04d%02d', $payroll->year, $payroll->month);
             }
             if (empty($payroll->created_by) && auth()->check()) {
                 $payroll->created_by = auth()->id();
@@ -84,6 +86,12 @@ class Payroll extends Model
             }
         });
 
+        // A deleted payroll of the same month (already emptied) would block the month's
+        // unique keys; it goes for good when the month is made again.
+        static::creating(function ($payroll) {
+            static::onlyTrashed()->where('month', $payroll->month)->where('year', $payroll->year)->get()->each->forceDelete();
+        });
+
         static::creating(function ($payroll) {
             if ($payroll->status === 'paid') {
                 throw BusinessRuleException::locked('لا يمكن إنشاء مسير رواتب بحالة "تم الصرف". أنشئه كمسودة ثم استخدم إجراء "اعتماد وصرف".');
@@ -94,6 +102,9 @@ class Payroll extends Model
             if ($payroll->status === 'paid') {
                 throw BusinessRuleException::locked('لا يمكن حذف مسير رواتب تم صرفه.');
             }
+
+            // Frees its advance installments for the next payroll.
+            $payroll->items()->get()->each->delete();
         });
     }
 
@@ -118,67 +129,18 @@ class Payroll extends Model
     }
 
     /**
-     * Generate payroll items for all active employees with salary profile
+     * Adds every employee on staff this month and works out each line: the employee's salary,
+     * and the advance installments due by the end of the month (see PayrollService::sync).
      */
     public function generateForEmployees(): void
     {
-        $salaryProfiles = UserSalaryProfile::with('user')
-            ->where('is_active', true)
-            ->get();
+        app(PayrollService::class)->sync($this);
+    }
 
-        $targetPeriod = \Carbon\Carbon::createFromDate($this->year, $this->month, 1);
-
-        foreach ($salaryProfiles as $profile) {
-            // Check if already in this payroll
-            $existingItem = $this->items()->where('user_id', $profile->user_id)->first();
-            if ($existingItem) {
-                continue;
-            }
-
-            // Find due advance installment for this user for this month/year or previous unpaid pending
-            $dueInstallment = AdvanceInstallment::whereHas('advance', function ($q) use ($profile) {
-                $q->where('user_id', $profile->user_id)
-                  ->whereIn('status', ['approved', 'disbursed']);
-            })
-            ->where('status', 'pending')
-            ->whereYear('due_date', '<=', $this->year)
-            ->whereMonth('due_date', '<=', $this->month)
-            ->orderBy('due_date', 'asc')
-            ->first();
-
-            $advanceDeduction = $dueInstallment ? (float) $dueInstallment->amount : 0.00;
-
-            $basic = (float) $profile->basic_salary;
-            $housing = (float) $profile->housing_allowance;
-            $transport = (float) $profile->transportation_allowance;
-            $other = (float) $profile->other_allowances;
-            $fixedDeductions = (float) $profile->fixed_deductions;
-            $gross = $basic + $housing + $transport + $other;
-            $net = max(0, $gross - $fixedDeductions - $advanceDeduction);
-
-            $item = $this->items()->create([
-                'user_id' => $profile->user_id,
-                'basic_salary' => $basic,
-                'housing_allowance' => $housing,
-                'transportation_allowance' => $transport,
-                'other_allowances' => $other,
-                'total_gross_salary' => $gross,
-                'bonus_amount' => 0.00,
-                'fixed_deductions' => $fixedDeductions,
-                'penalties_amount' => 0.00,
-                'advance_deduction' => $advanceDeduction,
-                'net_salary' => $net,
-                'status' => 'pending',
-            ]);
-
-            // Link installment if exists
-            if ($dueInstallment) {
-                $dueInstallment->payroll_item_id = $item->id;
-                $dueInstallment->save();
-            }
-        }
-
-        $this->recalculateTotals();
+    /** The first day of the payroll's month. */
+    public function period(): CarbonImmutable
+    {
+        return CarbonImmutable::create($this->year, $this->month, 1);
     }
 
     /**
@@ -202,6 +164,13 @@ class Payroll extends Model
     public function markAsPaid(): void
     {
         DB::transaction(function () {
+            // Installments may have been paid in cash or rescheduled since the lines were worked
+            // out: each line's deduction is checked again, keeping its typed bonuses and penalties.
+            $service = app(PayrollService::class);
+            foreach ($this->items()->with(['employee', 'payroll'])->get() as $item) {
+                $service->syncItem($item);
+            }
+            $this->unsetRelation('items');
             $this->recalculateTotals();
 
             $this->settling = true;
@@ -219,7 +188,7 @@ class Payroll extends Model
                 $item->saveQuietly();
 
                 // Settle linked installments
-                $installments = AdvanceInstallment::where('payroll_item_id', $item->id)->get();
+                $installments = AdvanceInstallment::where('payroll_item_id', $item->id)->where('status', 'pending')->get();
                 foreach ($installments as $installment) {
                     $installment->status = 'deducted_from_payroll';
                     $installment->paid_date = now();

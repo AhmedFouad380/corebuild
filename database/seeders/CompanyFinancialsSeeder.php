@@ -2,12 +2,11 @@
 
 namespace Database\Seeders;
 
-use App\Models\CompanyExpenseCategory;
 use App\Models\CompanyExpense;
+use App\Models\CompanyExpenseCategory;
+use App\Models\Employee;
 use App\Models\EmployeeAdvance;
-use App\Models\Payroll;
 use App\Models\User;
-use App\Models\UserSalaryProfile;
 use Illuminate\Database\Seeder;
 
 class CompanyFinancialsSeeder extends Seeder
@@ -36,21 +35,19 @@ class CompanyFinancialsSeeder extends Seeder
         // 2. Setup Salary Profiles for existing users (Supervisor & Worker)
         $supervisor = User::where('email', 'engineer@construction.com')->first();
         if ($supervisor) {
-            UserSalaryProfile::updateOrCreate(
+            Employee::updateOrCreate(
                 ['user_id' => $supervisor->id],
                 [
+                    'name' => $supervisor->name,
                     'job_title' => 'مهندس موقع ومشرف تنفيذي',
                     'department' => 'الإدارة الهندسية والمشاريع',
                     'hire_date' => now()->subMonths(6),
                     'basic_salary' => 12000.00,
-                    'housing_allowance' => 1500.00,
-                    'transportation_allowance' => 1500.00,
-                    'other_allowances' => 500.00,
+                    'allowances' => 3500.00,
                     'fixed_deductions' => 800.00,
-                    'payment_type' => 'bank_transfer',
+                    'payment_method' => 'bank_transfer',
                     'bank_name' => 'البنك الأهلي المصري',
                     'account_number' => '100293848123',
-                    'iban' => 'EG380002000100293848123000',
                     'is_active' => true,
                 ]
             );
@@ -58,18 +55,17 @@ class CompanyFinancialsSeeder extends Seeder
 
         $worker = User::where('email', 'worker@construction.com')->first();
         if ($worker) {
-            UserSalaryProfile::updateOrCreate(
+            $workerEmployee = Employee::updateOrCreate(
                 ['user_id' => $worker->id],
                 [
+                    'name' => $worker->name,
                     'job_title' => 'فني تنفيذ وتشطيبات',
                     'department' => 'قسم التشغيل والتنفيذ',
                     'hire_date' => now()->subMonths(4),
                     'basic_salary' => 7000.00,
-                    'housing_allowance' => 0.00,
-                    'transportation_allowance' => 1000.00,
-                    'other_allowances' => 0.00,
+                    'allowances' => 1000.00,
                     'fixed_deductions' => 300.00,
-                    'payment_type' => 'cash',
+                    'payment_method' => 'cash',
                     'is_active' => true,
                 ]
             );
@@ -77,18 +73,17 @@ class CompanyFinancialsSeeder extends Seeder
 
         $admin = User::where('email', 'admin@construction.com')->first();
         if ($admin) {
-            UserSalaryProfile::updateOrCreate(
+            Employee::updateOrCreate(
                 ['user_id' => $admin->id],
                 [
+                    'name' => $admin->name,
                     'job_title' => 'المدير العام والتنفيذي',
                     'department' => 'الإدارة العليا',
                     'hire_date' => now()->subYears(2),
                     'basic_salary' => 25000.00,
-                    'housing_allowance' => 3000.00,
-                    'transportation_allowance' => 2000.00,
-                    'other_allowances' => 0.00,
+                    'allowances' => 5000.00,
                     'fixed_deductions' => 1500.00,
-                    'payment_type' => 'bank_transfer',
+                    'payment_method' => 'bank_transfer',
                     'bank_name' => 'CIB البنك التجاري الدولي',
                     'account_number' => '9988776655',
                     'is_active' => true,
@@ -140,11 +135,11 @@ class CompanyFinancialsSeeder extends Seeder
         }
 
         // 4. Sample Advance for Worker
-        if ($worker && $admin) {
+        if (isset($workerEmployee) && $admin) {
             $advance = EmployeeAdvance::firstOrCreate(
                 ['advance_number' => 'ADV-202609-0001'],
                 [
-                    'user_id' => $worker->id,
+                    'employee_id' => $workerEmployee->id,
                     'created_by' => $admin->id,
                     'approved_by' => $admin->id,
                     'amount' => 3000.00,

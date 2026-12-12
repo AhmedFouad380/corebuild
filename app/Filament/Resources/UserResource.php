@@ -11,6 +11,7 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 class UserResource extends Resource
@@ -18,9 +19,13 @@ class UserResource extends Resource
     protected static ?string $model = User::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-users';
+
     protected static ?string $modelLabel = 'مستخدم / عضو فريق';
+
     protected static ?string $pluralModelLabel = 'المستخدمين وفريق العمل';
+
     protected static ?string $navigationGroup = 'شؤون الموظفين والرواتب';
+
     protected static ?int $navigationSort = 3;
 
     public static function form(Form $form): Form
@@ -61,6 +66,7 @@ class UserResource extends Resource
                                     'client' => 'عميل (Client)',
                                     default => "دور مخصص: {$name}",
                                 };
+
                                 return [$id => $arabicName];
                             }))
                             ->multiple()
@@ -69,66 +75,6 @@ class UserResource extends Resource
                             ->required()
                             ->helperText('يمكنك تعيين أكثر من دور للمستخدم، ويتم تجميع كافة الصلاحيات تلقائياً'),
                     ])->columns(2),
-
-                Forms\Components\Section::make('البيانات المالية والتعاقدية (الراتب والبدلات والسلف)')
-                    ->description('تحديد الراتب الأساسي والبدلات الشهرية للموظف لاستخدامها في مسير الرواتب الآلي')
-                    ->relationship('salaryProfile')
-                    ->schema([
-                        Forms\Components\TextInput::make('job_title')
-                            ->label('المسمى الوظيفي')
-                            ->placeholder('مثال: مهندس موقع أول، فني تشطيبات'),
-                        Forms\Components\TextInput::make('department')
-                            ->label('القسم / الإدارة')
-                            ->placeholder('الإدارة الهندسية / المشروعات'),
-                        Forms\Components\DatePicker::make('hire_date')
-                            ->label('تاريخ التعيين'),
-                        Forms\Components\TextInput::make('basic_salary')
-                            ->label('الراتب الأساسي الشهري')
-                            ->numeric()
-                            ->prefix('ج.م')
-                            ->default(0.00)
-                            ->required(),
-                        Forms\Components\TextInput::make('housing_allowance')
-                            ->label('بدل سكن')
-                            ->numeric()
-                            ->prefix('ج.م')
-                            ->default(0.00),
-                        Forms\Components\TextInput::make('transportation_allowance')
-                            ->label('بدل انتقال / سيارة')
-                            ->numeric()
-                            ->prefix('ج.م')
-                            ->default(0.00),
-                        Forms\Components\TextInput::make('other_allowances')
-                            ->label('بدلات ومزايا أخرى')
-                            ->numeric()
-                            ->prefix('ج.م')
-                            ->default(0.00),
-                        Forms\Components\TextInput::make('fixed_deductions')
-                            ->label('استقطاعات ثابتة (تأمينات / ضرائب)')
-                            ->numeric()
-                            ->prefix('ج.م')
-                            ->default(0.00),
-                        Forms\Components\Select::make('payment_type')
-                            ->label('طريقة استلام الراتب')
-                            ->options([
-                                'bank_transfer' => 'تحويل بنكي',
-                                'cash' => 'نقدي (كاش)',
-                                'cheque' => 'شيك',
-                                'e_wallet' => 'محفظة إلكترونية (فودافون كاش / إنستاباي)',
-                            ])
-                            ->default('bank_transfer'),
-                        Forms\Components\TextInput::make('bank_name')
-                            ->label('اسم البنك'),
-                        Forms\Components\TextInput::make('account_number')
-                            ->label('رقم الحساب البنكي / المحفظة'),
-                        Forms\Components\TextInput::make('iban')
-                            ->label('رقم الآيبان IBAN'),
-                        Forms\Components\Toggle::make('is_active')
-                            ->label('الموظف نشط ومشمول في مسير الرواتب الشهري')
-                            ->default(true)
-                            ->columnSpanFull(),
-                    ])->columns(3)
-                    ->collapsible(),
 
                 Forms\Components\Section::make('صلاحيات مباشرة إضافية (اختياري)')
                     ->description('يمكنك منح المستخدم صلاحيات استثنائية مباشرة بالإضافة إلى صلاحيات أدواره.')
@@ -139,7 +85,7 @@ class UserResource extends Resource
                             ->relationship('permissions', 'name')
                             ->options(function () {
                                 // Keys must be permission ids: the relationship syncs ids, not names.
-                                $ids = \Spatie\Permission\Models\Permission::pluck('id', 'name');
+                                $ids = Permission::pluck('id', 'name');
                                 $groups = RolesAndPermissionsSeeder::getPermissionsGrouped();
                                 $flat = [];
                                 foreach ($groups as $groupName => $perms) {
@@ -149,6 +95,7 @@ class UserResource extends Resource
                                         }
                                     }
                                 }
+
                                 return $flat;
                             })
                             ->multiple()
@@ -175,13 +122,6 @@ class UserResource extends Resource
                     ->searchable()
                     ->icon('heroicon-m-envelope'),
 
-                Tables\Columns\TextColumn::make('salaryProfile.job_title')
-                    ->label('المسمى الوظيفي')
-                    ->placeholder('غير محدد')
-                    ->badge()
-                    ->color('gray')
-                    ->searchable(),
-
                 Tables\Columns\TextColumn::make('roles.name')
                     ->label('الدور')
                     ->badge()
@@ -201,12 +141,6 @@ class UserResource extends Resource
                         'client' => 'gray',
                         default => 'primary',
                     }),
-
-                Tables\Columns\TextColumn::make('salaryProfile.basic_salary')
-                    ->label('الراتب الأساسي')
-                    ->money('EGP')
-                    ->color('success')
-                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('permissions_count')
                     ->label('صلاحيات مباشرة')
@@ -234,6 +168,7 @@ class UserResource extends Resource
                             'client' => 'عميل',
                             default => $name,
                         };
+
                         return [$id => $label];
                     })),
             ])

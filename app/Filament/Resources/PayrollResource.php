@@ -5,21 +5,27 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\PayrollResource\Pages;
 use App\Filament\Resources\PayrollResource\RelationManagers\ItemsRelationManager;
 use App\Models\Payroll;
+use App\Models\Treasury;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Validation\Rule;
 
 class PayrollResource extends Resource
 {
     protected static ?string $model = Payroll::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-currency-dollar';
+
     protected static ?string $modelLabel = 'مسير رواتب شهر';
+
     protected static ?string $pluralModelLabel = 'مسيرات الرواتب الشهرية';
+
     protected static ?string $navigationGroup = 'شؤون الموظفين والرواتب';
+
     protected static ?int $navigationSort = 1;
 
     public static function form(Form $form): Form
@@ -64,6 +70,11 @@ class PayrollResource extends Resource
                         Forms\Components\TextInput::make('year')
                             ->label('السنة')
                             ->numeric()
+                            ->rule(fn (Forms\Get $get, ?Payroll $record) => Rule::unique('payrolls', 'year')
+                                ->where('month', (int) $get('month'))
+                                ->whereNull('deleted_at')
+                                ->ignore($record?->id))
+                            ->validationMessages(['unique' => 'فيه مسير متعمل للشهر ده قبل كده.'])
                             ->default((int) now()->year)
                             ->required()
                             ->reactive()
@@ -75,14 +86,14 @@ class PayrollResource extends Resource
 
                         Forms\Components\TextInput::make('title')
                             ->label('عنوان كشف الرواتب')
-                            ->default("كشف رواتب شهر " . ($months[(int)now()->format('m')] ?? '') . " لسنة " . now()->year)
+                            ->default('كشف رواتب شهر '.($months[(int) now()->format('m')] ?? '').' لسنة '.now()->year)
                             ->required()
                             ->columnSpanFull(),
 
                         Forms\Components\Select::make('treasury_id')
                             ->label('الخزينة / الحساب المسدد منه')
                             ->relationship('treasury', 'name')
-                            ->default(fn () => \App\Models\Treasury::getCompanyMainTreasury()?->id)
+                            ->default(fn () => Treasury::getCompanyMainTreasury()?->id)
                             ->searchable()
                             ->preload()
                             ->required()
@@ -239,22 +250,8 @@ class PayrollResource extends Resource
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),
-                Tables\Actions\Action::make('generate_employees')
-                    ->authorize(fn (): bool => (bool) auth()->user()?->can('generate_payroll'))
-                    ->label('توليد للموظفين')
-                    ->icon('heroicon-o-user-group')
-                    ->color('info')
-                    ->visible(fn (Payroll $record) => $record->status !== 'paid')
-                    ->requiresConfirmation()
-                    ->modalHeading('توليد مسير الرواتب لجميع الموظفين')
-                    ->modalDescription('سيتم جلب كافة الموظفين النشطين برواتبهم الأساسية وبدلاتهم وسحب أقساط السلف المستحقة لهذا الشهر تلقائياً.')
-                    ->action(function (Payroll $record) {
-                        $record->generateForEmployees();
-                        Notification::make()
-                            ->title('تم توليد كشف الرواتب وحساب أقساط السلف بنجاح')
-                            ->success()
-                            ->send();
-                    }),
+                static::printAction(),
+                static::recalculateAction(Tables\Actions\Action::class),
                 Tables\Actions\Action::make('mark_paid')
                     ->authorize(fn (): bool => (bool) auth()->user()?->can('pay_payroll'))
                     ->label('اعتماد وصرف')
@@ -263,7 +260,7 @@ class PayrollResource extends Resource
                     ->visible(fn (Payroll $record) => $record->status !== 'paid' && $record->items()->count() > 0)
                     ->requiresConfirmation()
                     ->modalHeading('تأكيد صرف رواتب الشهر')
-                    ->modalDescription('سيتم تسجيل المسير كمدفوع وتسوية أقساط السلف المخصومة من حسابات الموظفين.')
+                    ->modalDescription(fn (Payroll $record) => 'هيتصرف '.number_format((float) $record->net_total, 2).' ج.م لعدد '.$record->items()->count().' موظف من الخزينة، وأقساط السلف المخصومة هتتسجل إنها اتسددت.')
                     ->action(function (Payroll $record) {
                         $record->markAsPaid();
                         Notification::make()
@@ -278,6 +275,42 @@ class PayrollResource extends Resource
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);
+    }
+
+    /** Opens the printable payroll sheet (with pay slips and Excel from there). */
+    public static function printAction(string $class = Tables\Actions\Action::class)
+    {
+        return $class::make('print')
+            ->label('طباعة الكشف')
+            ->icon('heroicon-o-printer')
+            ->color('gray')
+            ->url(fn (Payroll $record) => route('payrolls.print', $record))
+            ->openUrlInNewTab();
+    }
+
+    /** Adds new employees and recomputes every line from the salaries and due installments. */
+    public static function recalculateAction(string $class)
+    {
+        return $class::make('recalculate')
+            ->authorize(fn (): bool => (bool) auth()->user()?->can('generate_payroll'))
+            ->label('احسب المرتبات')
+            ->icon('heroicon-o-calculator')
+            ->color('info')
+            ->visible(fn (Payroll $record) => $record->status !== 'paid')
+            ->requiresConfirmation()
+            ->modalHeading('حساب مرتبات الشهر')
+            ->modalDescription('هيضيف أي موظف جديد، ويحسب مرتب كل موظف من المرتب المتحدد له، ويخصم أقساط السلف المستحقة لحد آخر الشهر. المكافآت والجزاءات اللي اتكتبت بتفضل زي ما هي.')
+            ->action(function (Payroll $record, $livewire) {
+                $record->generateForEmployees();
+                $record->refresh();
+                if (method_exists($livewire, 'refreshFormData')) {
+                    $livewire->refreshFormData(['total_basic_salaries', 'total_allowances', 'total_bonuses', 'total_deductions', 'total_advance_deductions', 'net_total']);
+                }
+                Notification::make()
+                    ->title('اتحسبت المرتبات: '.$record->items()->count().' موظف، الإجمالي '.number_format((float) $record->net_total, 2).' ج.م')
+                    ->success()
+                    ->send();
+            });
     }
 
     public static function getRelations(): array

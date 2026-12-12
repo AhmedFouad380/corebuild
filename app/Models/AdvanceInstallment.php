@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AdvanceInstallment extends Model
 {
-    use HasFactory, PostsToTreasury, GuardsStatusPermissions;
+    use GuardsStatusPermissions, HasFactory, PostsToTreasury;
 
     protected $fillable = [
         'employee_advance_id',
@@ -70,7 +70,7 @@ class AdvanceInstallment extends Model
             type: TreasuryTransactionType::AdvanceRepayment,
             direction: TransactionDirection::Inflow,
             amount: (float) $this->amount,
-            title: "استلام وسداد قسط سلفة نقداً (كاش) - سلفة [{$advance?->advance_number}] للموظف [{$advance?->user?->name}]",
+            title: "استلام وسداد قسط سلفة نقداً (كاش) - سلفة [{$advance?->advance_number}] للموظف [{$advance?->employee?->name}]",
             description: "القسط رقم {$this->installment_number}",
         );
     }

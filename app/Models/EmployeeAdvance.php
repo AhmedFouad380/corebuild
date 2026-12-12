@@ -8,20 +8,22 @@ use App\Exceptions\BusinessRuleException;
 use App\Models\Concerns\GuardsStatusPermissions;
 use App\Models\Concerns\PostsToTreasury;
 use App\Support\TreasuryPosting;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 class EmployeeAdvance extends Model
 {
-    use HasFactory, SoftDeletes, PostsToTreasury, GuardsStatusPermissions;
+    use GuardsStatusPermissions, HasFactory, PostsToTreasury, SoftDeletes;
 
     public const DISBURSED_STATUSES = ['disbursed', 'completed'];
 
     protected $fillable = [
-        'user_id',
+        'employee_id',
         'treasury_id',
         'created_by',
         'approved_by',
@@ -57,7 +59,7 @@ class EmployeeAdvance extends Model
         static::creating(function ($advance) {
             // Final number is derived from the id after insert (see created), so it can't collide.
             if (empty($advance->advance_number)) {
-                $advance->advance_number = 'TMP-' . \Illuminate\Support\Str::uuid();
+                $advance->advance_number = 'TMP-'.Str::uuid();
             }
             if (empty($advance->created_by) && auth()->check()) {
                 $advance->created_by = auth()->id();
@@ -75,7 +77,7 @@ class EmployeeAdvance extends Model
 
         static::created(function ($advance) {
             if (str_starts_with($advance->advance_number, 'TMP-')) {
-                $advance->advance_number = 'ADV-' . $advance->created_at->format('Ym') . '-' . str_pad((string) $advance->id, 4, '0', STR_PAD_LEFT);
+                $advance->advance_number = 'ADV-'.$advance->created_at->format('Ym').'-'.str_pad((string) $advance->id, 4, '0', STR_PAD_LEFT);
                 $advance->saveQuietly();
             }
         });
@@ -102,9 +104,9 @@ class EmployeeAdvance extends Model
         return $this->belongsTo(Treasury::class);
     }
 
-    public function user(): BelongsTo
+    public function employee(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(Employee::class)->withTrashed();
     }
 
     public function creator(): BelongsTo
@@ -135,8 +137,8 @@ class EmployeeAdvance extends Model
 
         $accumulated = 0;
         for ($i = 1; $i <= $count; $i++) {
-            $dueDate = \Carbon\Carbon::parse($startDate)->copy()->addMonthsNoOverflow($i - 1)->startOfMonth();
-            
+            $dueDate = Carbon::parse($startDate)->copy()->addMonthsNoOverflow($i - 1)->startOfMonth();
+
             // Adjust last installment for rounding differences
             $curAmount = ($i === $count) ? ($this->amount - $accumulated) : $installmentAmount;
             $accumulated += $curAmount;
@@ -193,7 +195,7 @@ class EmployeeAdvance extends Model
             type: TreasuryTransactionType::AdvanceDisbursement,
             direction: TransactionDirection::Outflow,
             amount: (float) $this->amount,
-            title: "صرف سلفة للموظف [{$this->user?->name}] - سند {$this->advance_number}",
+            title: "صرف سلفة للموظف [{$this->employee?->name}] - سند {$this->advance_number}",
             description: "سبب السلفة: {$this->reason}",
             createdBy: $this->approved_by ?? $this->created_by,
         );
