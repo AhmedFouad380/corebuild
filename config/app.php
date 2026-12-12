@@ -67,6 +67,9 @@ return [
 
     'timezone' => 'UTC',
 
+    // The daily reminders (routes/console.php) run at these local office hours.
+    'schedule_timezone' => env('SCHEDULE_TIMEZONE', 'Africa/Cairo'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
