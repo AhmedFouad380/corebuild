@@ -4,7 +4,9 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\CompanyExpenseResource\Pages;
 use App\Models\CompanyExpense;
-use App\Models\CompanyExpenseCategory;
+use App\Models\Treasury;
+use App\Support\Excel\ExportColumns;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -16,9 +18,13 @@ class CompanyExpenseResource extends Resource
     protected static ?string $model = CompanyExpense::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-building-office-2';
+
     protected static ?string $modelLabel = 'مصروف عام للشركة';
+
     protected static ?string $pluralModelLabel = 'المصروفات العامة والتشغيلية';
+
     protected static ?string $navigationGroup = 'مالية الشركة والمصروفات العامة';
+
     protected static ?int $navigationSort = 1;
 
     public static function form(Form $form): Form
@@ -75,7 +81,7 @@ class CompanyExpenseResource extends Resource
                         Forms\Components\Select::make('treasury_id')
                             ->label('الخزينة / الحساب المنصرف منه')
                             ->relationship('treasury', 'name')
-                            ->default(fn () => \App\Models\Treasury::getCompanyMainTreasury()?->id)
+                            ->default(fn () => Treasury::getCompanyMainTreasury()?->id)
                             ->searchable()
                             ->preload()
                             ->required()
@@ -123,6 +129,9 @@ class CompanyExpenseResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->headerActions([
+                ExportExcelAction::make()->filename('مصروفات الشركة')->columns(fn () => ExportColumns::companyExpenses())->totals(['المبلغ']),
+            ])
             ->columns([
                 Tables\Columns\TextColumn::make('expense_number')
                     ->label('رقم السند')

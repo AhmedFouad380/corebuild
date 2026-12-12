@@ -2,15 +2,20 @@
 
 namespace App\Services;
 
-use App\Support\StageCompletion;
-
 use App\Enums\EstimateStatus;
+use App\Enums\NotificationLevel;
+use App\Enums\NotificationType;
+use App\Enums\WorkSection;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Estimate;
 use App\Models\EstimateItem;
 use App\Models\Project;
 use App\Models\ProjectItem;
 use App\Models\User;
+use App\Services\Notifications\Links;
+use App\Services\Notifications\Notifier;
+use App\Services\Notifications\Recipients;
+use App\Support\StageCompletion;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -153,6 +158,11 @@ class EstimateService
                 ->whereIn('status', EstimateStatus::replaceableByNewVersion())
                 ->update(['status' => EstimateStatus::Superseded, 'superseded_at' => now()]);
 
+            Notifier::send(NotificationType::EstimateIssued, Recipients::staff()->permission('approve_estimates')->projectTeam(),
+                title: "مقايسة {$estimate->number} اتصدرت ومستنية مراجعة وإرسال للعميل",
+                body: 'الإجمالي للعميل: '.number_format((float) $estimate->grand_total, 0).' ج.م',
+                url: Links::project($project, 'takeoff'), project: $project);
+
             return $estimate->fresh('items');
         });
     }
@@ -201,6 +211,15 @@ class EstimateService
         }
 
         $estimate->forceFill(['status' => EstimateStatus::Sent, 'sent_at' => now()])->save();
+
+        $project = $estimate->project;
+        Notifier::send(NotificationType::EstimateSentToClient, Recipients::client(),
+            title: "عندك مقايسة جديدة مستنية موافقتك ({$estimate->number})",
+            body: $estimate->valid_until ? 'العرض ساري لحد '.$estimate->valid_until->format('d/m/Y') : null,
+            url: Links::clientProject($project), project: $project);
+        Notifier::send(NotificationType::EstimateSentToClient, Recipients::staff()->projectTeam(),
+            title: "المقايسة {$estimate->number} اتبعتت للعميل",
+            url: Links::project($project, 'takeoff'), project: $project, level: NotificationLevel::Info);
     }
 
     /**
@@ -246,6 +265,15 @@ class EstimateService
                 // A project with design gets its execution phases from the approved items.
                 ExecutionPhasesBuilder::buildQuietly($estimate->project->refresh(), $by);
             }
+
+            [$type, $verb] = match ($decision) {
+                EstimateStatus::Approved => [NotificationType::EstimateApproved, 'وافق على'],
+                EstimateStatus::RevisionRequested => [NotificationType::EstimateRevisionRequested, 'طلب تعديل على'],
+                default => [NotificationType::EstimateRejected, 'رفض'],
+            };
+            Notifier::send($type, Recipients::staff()->permission('create_estimates')->projectTeam(),
+                title: "العميل {$verb} المقايسة {$estimate->number}",
+                body: $note, url: Links::project($estimate->project, 'takeoff'), project: $estimate->project, actor: $by);
         });
     }
 
@@ -363,7 +391,7 @@ class EstimateService
     private function sectionPositions($items): array
     {
         $sections = $items->map(fn (ProjectItem $item) => $item->section?->value ?? 'other')->unique()
-            ->sortBy(fn (string $section) => \App\Enums\WorkSection::tryFrom($section)?->order() ?? 999)
+            ->sortBy(fn (string $section) => WorkSection::tryFrom($section)?->order() ?? 999)
             ->values();
 
         return $sections->mapWithKeys(fn (string $section, int $index) => [$section => $index / max(1, $sections->count())])->all();

@@ -7,6 +7,7 @@ use App\Filament\Resources\ProjectExpenseResource\Pages\ListProjectExpenses;
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Pages\ListProjects;
 use App\Filament\Resources\ProjectResource\Pages\ViewProject;
+use App\Filament\Resources\ProjectResource\Pages\ViewProjectV2;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectPhasesCardsWidget;
 use App\Filament\Widgets\LatestProjectsTableWidget;
@@ -54,6 +55,10 @@ class ProjectFinancialsVisibilityTest extends TestCase
 
         $this->get(ProjectResource::getUrl('view', ['record' => $this->project]))
             ->assertOk()
+            ->assertDontSee('رصيد العهدة');
+
+        Livewire::test(ViewProjectV2::class, ['record' => $this->project->getRouteKey()])
+            ->mountAction('details')
             ->assertDontSee('أتعاب الإشراف المستحقة')
             ->assertDontSee('رصيد العهدة المتبقي');
 
@@ -79,6 +84,10 @@ class ProjectFinancialsVisibilityTest extends TestCase
 
         $this->get(ProjectResource::getUrl('view', ['record' => $this->project]))
             ->assertOk()
+            ->assertSee('رصيد العهدة');
+
+        Livewire::test(ViewProjectV2::class, ['record' => $this->project->getRouteKey()])
+            ->mountAction('details')
             ->assertSee('أتعاب الإشراف المستحقة');
 
         Livewire::test(ListProjectExpenses::class)

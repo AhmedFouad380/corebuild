@@ -8,7 +8,9 @@ use App\Exceptions\BusinessRuleException;
 use App\Filament\Client\Resources\ProjectResource\Pages\ViewProject as ClientViewProject;
 use App\Filament\Client\Resources\ProjectResource\RelationManagers\DesignDeliverablesRelationManager as ClientDeliverables;
 use App\Filament\Resources\ProjectResource\Pages\ViewProject;
+use App\Filament\Resources\ProjectResource\Pages\ViewProjectV2;
 use App\Filament\Resources\ProjectResource\RelationManagers\DesignDeliverablesRelationManager;
+use App\Filament\Resources\ProjectResource\RelationManagers\DesignDeliverablesStepperRelationManager;
 use App\Models\DesignDeliverable;
 use App\Models\Project;
 use App\Models\ProjectSubPhase;
@@ -332,5 +334,57 @@ class DesignDeliverablesTest extends TestCase
 
         $this->assertFalse(ClientDeliverables::canViewForRecord($this->project, ClientViewProject::class)
             && auth()->user()->canAccessProject($this->project));
+    }
+
+    public function test_client_approval_stages_run_in_parallel_but_the_takeoff_waits_for_all(): void
+    {
+        $this->finishVisit();
+        [$reception] = $this->service->addDeliverables($this->stages[2]->fresh(), ['ريسبشن']);
+        $full = $this->stages[3]->deliverables()->first();
+
+        $this->upload($reception);
+        $this->upload($full);
+
+        $this->assertSame('in_progress', $this->stages[2]->fresh()->status, '3D starts before 2D is approved');
+        $this->assertSame('in_progress', $this->stages[3]->fresh()->status, 'full 2D starts before 3D is approved');
+
+        $locks = ProjectSubPhase::locksFor($this->project->id);
+        $this->assertArrayNotHasKey($this->stages[2]->id, $locks);
+        $this->assertArrayNotHasKey($this->stages[3]->id, $locks);
+        $this->assertSame($this->stages[1]->id, $locks[$this->stages[4]->id]->id, 'the takeoff waits for 2D');
+    }
+
+    public function test_staff_approve_a_draft_on_the_clients_behalf(): void
+    {
+        $this->finishVisit();
+        $plan = $this->stages[1]->deliverables()->first();
+        $path = "design/{$this->project->id}/plan.pdf";
+        Storage::disk('public')->put($path, 'pdf');
+        $this->service->addVersion($plan, [$path], [$path => 'plan.pdf'], null, $this->admin, send: false);
+
+        $this->service->approveOnBehalf($plan->refresh(), $this->admin, 'وافق في الاجتماع');
+
+        $version = $plan->latestVersion()->first();
+        $this->assertNotNull($version->sent_at, 'sent first, so the client sees it');
+        $this->assertSame('approved', $version->client_decision);
+        $this->assertSame($this->admin->id, $version->decided_by);
+        $this->assertSame(DeliverableStatus::Approved, $plan->fresh()->status);
+    }
+
+    public function test_approve_button_on_the_stepper_tab(): void
+    {
+        $this->finishVisit();
+        $plan = $this->stages[1]->deliverables()->first();
+        $this->upload($plan);
+
+        Livewire::test(DesignDeliverablesStepperRelationManager::class, [
+            'ownerRecord' => $this->project,
+            'pageClass' => ViewProjectV2::class,
+        ])
+            ->assertTableActionVisible('approve_now', $plan)
+            ->callTableAction('approve_now', $plan, data: ['note' => null])
+            ->assertHasNoTableActionErrors();
+
+        $this->assertSame(DeliverableStatus::Approved, $plan->fresh()->status);
     }
 }

@@ -3,11 +3,16 @@
 namespace App\Services;
 
 use App\Enums\DeliverableStatus;
+use App\Enums\NotificationLevel;
+use App\Enums\NotificationType;
 use App\Exceptions\BusinessRuleException;
 use App\Models\DesignDeliverable;
 use App\Models\DesignDeliverableVersion;
 use App\Models\ProjectSubPhase;
 use App\Models\User;
+use App\Services\Notifications\Links;
+use App\Services\Notifications\Notifier;
+use App\Services\Notifications\Recipients;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -121,6 +126,15 @@ class DesignDeliverableService
                 description: 'التسليم مستني موافقة العميل أو طلب تعديل من البوابة.',
                 userId: $by->id,
             );
+
+            $project = $deliverable->project;
+            Notifier::send(NotificationType::DesignSentToClient, Recipients::client(),
+                title: "عندك تصميم جديد مستني موافقتك: {$deliverable->title}",
+                body: "نسخة {$version->version_no}. راجعها ووافق أو اطلب تعديل.",
+                url: Links::clientProject($project), project: $project, actor: $by);
+            Notifier::send(NotificationType::DesignSentToClient, Recipients::staff()->projectTeam(),
+                title: "اتبعت للعميل: {$deliverable->title} (نسخة {$version->version_no})",
+                url: Links::project($project, 'design'), project: $project, actor: $by, level: NotificationLevel::Info);
         });
     }
 
@@ -161,7 +175,8 @@ class DesignDeliverableService
             ProjectActivityLogger::log(
                 projectId: $deliverable->project_id,
                 eventType: $approve ? 'approved' : 'update',
-                title: ($approve ? 'العميل وافق على: ' : 'العميل طلب تعديل على: ').$deliverable->title,
+                title: ($approve ? 'العميل وافق على: ' : 'العميل طلب تعديل على: ').$deliverable->title
+                    .($deliverable->isClientOf($by) ? '' : ' (اتسجل بالنيابة عنه)'),
                 description: $comment,
                 userId: $by->id,
             );
@@ -169,7 +184,53 @@ class DesignDeliverableService
             if ($approve) {
                 $this->approveStageWhenDone($deliverable->subPhase, $by);
             }
+
+            $this->notifyDecision($deliverable, $status, $comment, $by);
         });
+    }
+
+    /**
+     * Staff approve the latest version themselves, without waiting for the client to open the
+     * portal: a version not sent yet is sent first, so the client still sees what was approved.
+     */
+    public function approveOnBehalf(DesignDeliverable $deliverable, User $by, ?string $note = null): void
+    {
+        if (! $by->can('manage_design_deliverables')) {
+            throw BusinessRuleException::locked('الاعتماد بالنيابة عن العميل محتاج صلاحية إدارة تسليمات التصميم.');
+        }
+
+        $version = $deliverable->latestVersion()->first();
+        if ($version === null) {
+            throw BusinessRuleException::locked('ارفع نسخة الأول.');
+        }
+
+        DB::transaction(function () use ($deliverable, $version, $by, $note) {
+            if ($version->sent_at === null) {
+                $this->send($deliverable, $by);
+            }
+
+            $this->decide($deliverable->refresh(), true, filled($note) ? $note : 'اتعتمدت من الإدارة.', $by);
+        });
+    }
+
+    private function notifyDecision(DesignDeliverable $deliverable, DeliverableStatus $status, ?string $comment, User $by): void
+    {
+        $project = $deliverable->project;
+        $onBehalf = $deliverable->isClientOf($by) ? '' : " (سجّله {$by->name})";
+        $url = Links::project($project, 'design');
+
+        match ($status) {
+            DeliverableStatus::Approved => Notifier::send(NotificationType::DesignApproved,
+                Recipients::staff()->permission('manage_design_deliverables')->projectTeam(),
+                title: "العميل وافق على: {$deliverable->title}{$onBehalf}", body: $comment, url: $url, project: $project, actor: $by),
+            DeliverableStatus::AwaitingExtraApproval => Notifier::send(NotificationType::DesignExtraRevisionRequested,
+                Recipients::staff()->permission('approve_extra_revision')->projectTeam(),
+                title: "العميل طلب تعديل زيادة عن المجاني: {$deliverable->title}",
+                body: "التعديلات المجانية خلصت ({$deliverable->revisionsLabel()}). المطلوب: {$comment}", url: $url, project: $project, actor: $by),
+            default => Notifier::send(NotificationType::DesignChangesRequested,
+                Recipients::staff()->permission('manage_design_deliverables')->projectTeam(),
+                title: "العميل طلب تعديل على: {$deliverable->title}{$onBehalf}", body: $comment, url: $url, project: $project, actor: $by),
+        };
     }
 
     /** A manager allows one more revision beyond the free ones. */

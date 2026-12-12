@@ -11,6 +11,7 @@ use App\Models\Project;
 use App\Models\Supplier;
 use App\Services\MaterialSupplyService;
 use App\Services\ProjectBudgetService;
+use App\Services\SupplyPlanService;
 use Filament\Forms;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -58,7 +59,9 @@ class MaterialRequestsRelationManager extends RelationManager
 
         return $record->status === MaterialRequestStatus::Draft
             && (bool) $user?->can('update', $record)
-            && ((int) $record->requested_by === (int) $user->id || $user->can('approve_material_requests'));
+            && ((int) $record->requested_by === (int) $user->id || $user->can('approve_material_requests')
+                // drafted from the schedule: any engineer of the project checks it
+                || ($record->auto_generated && $user->can('create_material_requests')));
     }
 
     /** @return array<int, string> */
@@ -154,7 +157,9 @@ class MaterialRequestsRelationManager extends RelationManager
                     ->label('رقم الطلب')
                     ->weight('bold')
                     ->searchable()
-                    ->description(fn (MaterialRequest $record) => ($record->requester?->name ?? '—').' · '.$record->created_at?->format('d/m/Y')),
+                    ->description(fn (MaterialRequest $record) => $record->auto_generated && $record->status === MaterialRequestStatus::Draft
+                        ? '🗓 من الجدول — مستني تأكيد المهندس'
+                        : ($record->requester?->name ?? '—').' · '.$record->created_at?->format('d/m/Y')),
                 Tables\Columns\TextColumn::make('status')
                     ->label('الحالة')
                     ->badge()
@@ -184,6 +189,23 @@ class MaterialRequestsRelationManager extends RelationManager
                 Tables\Filters\TernaryFilter::make('over_budget')->label('فوق المقدّر'),
             ])
             ->headerActions([
+                Tables\Actions\Action::make('generate_from_schedule')
+                    ->label('طلبات من الجدول الزمني')
+                    ->icon('heroicon-o-calendar-days')
+                    ->color('gray')
+                    ->authorize(fn () => $user?->can('create', MaterialRequest::class) && $user->canAccessProject($project))
+                    ->requiresConfirmation()
+                    ->modalHeading('طلبات التوريد من المقايسة والجدول')
+                    ->modalDescription(fn () => app(SupplyPlanService::class)->blocker($project)
+                        ?? 'لكل بند في المقايسة طلب مسودة بالخامات اللي لسه متطلبتش، ومطلوبة في الموقع يوم بداية البند في الجدول. المسودات الموجودة بتتحدث بالمواعيد والكميات الجديدة، واللي اتبعت أو اتلغى بيفضل زي ما هو. التنبيه بيوصل للمهندسين قبل الميعاد بـ '.SupplyPlanService::ENGINEER_DAYS.' أيام وللإدارة قبله بـ '.SupplyPlanService::ADMIN_DAYS.'.')
+                    ->modalSubmitAction(fn ($action) => app(SupplyPlanService::class)->blocker($project) ? false : $action)
+                    ->action(function () use ($project) {
+                        $result = app(SupplyPlanService::class)->generate($project, auth()->user());
+                        Notification::make()->success()
+                            ->title("اتعمل {$result['created']} طلب جديد واتحدث {$result['updated']}")
+                            ->body($result['removed'] ? "واتشال {$result['removed']} مسودة خاماتها اتطلبت خلاص." : null)
+                            ->send();
+                    }),
                 Tables\Actions\Action::make('new_request')
                     ->label('طلب توريد جديد')
                     ->icon('heroicon-o-plus')
@@ -243,7 +265,7 @@ class MaterialRequestsRelationManager extends RelationManager
                         $this->service()->replaceItems($record, array_values($data['items'] ?? []));
                     }),
                 Tables\Actions\Action::make('submit')
-                    ->label('ابعت للاعتماد')
+                    ->label(fn (MaterialRequest $record) => $record->auto_generated ? 'تأكيد وإرسال للاعتماد' : 'ابعت للاعتماد')
                     ->icon('heroicon-o-paper-airplane')
                     ->color('primary')
                     ->visible(fn (MaterialRequest $record) => $this->canHandleDraft($record))

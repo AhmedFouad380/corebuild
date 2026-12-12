@@ -3,10 +3,10 @@
 namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
 use App\Filament\Forms\ExpenseItemsSection;
-use App\Models\ExpenseCategory;
-use App\Models\Project;
 use App\Models\ProjectExpense;
 use App\Models\ProjectPhase;
+use App\Support\Excel\ExportColumns;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -16,8 +16,11 @@ use Filament\Tables\Table;
 class ExpensesRelationManager extends RelationManager
 {
     protected static string $relationship = 'expenses';
+
     protected static ?string $title = 'فواتير ومصروفات المشروع ونسبة الإشراف';
+
     protected static ?string $modelLabel = 'مصروف / فاتورة';
+
     protected static ?string $pluralModelLabel = 'مصروفات وفواتير المشروع';
 
     public function form(Form $form): Form
@@ -137,10 +140,10 @@ class ExpensesRelationManager extends RelationManager
                                 'rejected' => 'مرفوض',
                             ])
                             // Approving needs approve_expenses (also enforced in the model).
-                            ->default(fn () => \App\Models\ProjectExpense::userCanSetStatus('approved') ? 'approved' : 'pending_review')
-                            ->disableOptionWhen(fn (string $value, ?\App\Models\ProjectExpense $record) => $value === 'approved'
+                            ->default(fn () => ProjectExpense::userCanSetStatus('approved') ? 'approved' : 'pending_review')
+                            ->disableOptionWhen(fn (string $value, ?ProjectExpense $record) => $value === 'approved'
                                 && $record?->status !== 'approved'
-                                && ! \App\Models\ProjectExpense::userCanSetStatus('approved'))
+                                && ! ProjectExpense::userCanSetStatus('approved'))
                             ->required(),
                         Forms\Components\FileUpload::make('invoice_receipt_file')
                             ->label('صورة الفاتورة / الإيصال المرفق')
@@ -213,9 +216,11 @@ class ExpensesRelationManager extends RelationManager
             ])
             ->defaultSort('expense_date', 'desc')
             ->headerActions([
+                ExportExcelAction::make()->filename(fn () => 'مصروفات '.$this->getOwnerRecord()->name)->columns(fn () => ExportColumns::projectExpenses(false))->totals(ExportColumns::projectExpenseTotals()),
                 Tables\Actions\CreateAction::make()
                     ->mutateFormDataUsing(function (array $data): array {
                         $data['created_by'] = auth()->id() ?? 1;
+
                         return $data;
                     })
                     ->after(fn (ProjectExpense $record) => $record->syncAmountFromItems()),

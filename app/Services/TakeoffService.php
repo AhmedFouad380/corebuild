@@ -89,7 +89,7 @@ class TakeoffService
      * The takeoff next to the project's current items.
      *
      * @return Collection<int, array{work_item: WorkItem, quantity: float, lines: list<array>, current: ?float, matches: int, status: string}>
-     *   status: new (not in the project yet) | changed | same | ambiguous (more than one project item uses this work item)
+     *                                                                                                                                         status: new (not in the project yet) | changed | same | ambiguous (more than one project item uses this work item)
      */
     public function comparison(Project $project): Collection
     {
@@ -110,6 +110,22 @@ class TakeoffService
 
             return $row;
         });
+    }
+
+    /**
+     * Brings every project item in line with the takeoff: adds the new ones, updates changed
+     * quantities. Runs when the takeoff is approved, so the estimate is issued from it.
+     *
+     * @return array{added: int, updated: int, skipped: list<string>}
+     */
+    public function applyAll(Project $project): array
+    {
+        $ids = $this->comparison($project)
+            ->filter(fn (array $row) => in_array($row['status'], ['new', 'changed', 'ambiguous'], true))
+            ->keys()
+            ->all();
+
+        return $this->apply($project, $ids);
     }
 
     /**

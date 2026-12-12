@@ -10,6 +10,7 @@ use App\Models\Project;
 use App\Models\ProjectExpense;
 use App\Models\ProjectExpenseItem;
 use App\Services\ProjectBudgetService;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -129,6 +130,28 @@ class BudgetRelationManager extends RelationManager
                     ->collapsible()
             )
             ->headerActions([
+                ExportExcelAction::make()
+                    ->filename(fn () => 'الميزانية - '.$this->getOwnerRecord()->name)
+                    ->visible(fn () => $project->hasBudget())
+                    ->columns([
+                        'الباب' => fn (BudgetLine $l) => $l->section?->getLabel() ?? 'بنود أخرى',
+                        'البند' => 'name',
+                        'الصنايعي' => 'craftsman.name',
+                        'خامات مقدّرة' => fn (BudgetLine $l) => (float) $l->materials_budget,
+                        'مصنعية مقدّرة' => fn (BudgetLine $l) => (float) $l->labor_budget,
+                        'المقدّر' => fn (BudgetLine $l) => (float) $l->cost_budget,
+                        'الاحتياطي' => fn (BudgetLine $l) => (float) $l->contingency_budget,
+                        'الفعلي' => fn (BudgetLine $l) => round((float) $this->figures($l)['actual'], 2),
+                        'ملتزم بيه' => fn (BudgetLine $l) => round((float) $this->figures($l)['committed'], 2),
+                        'المتبقي' => fn (BudgetLine $l) => round((float) $this->figures($l)['remaining'], 2),
+                        'الموقف' => fn (BudgetLine $l) => match ($this->figures($l)['status']) {
+                            'over_reserve' => 'تعدّى الاحتياطي',
+                            'over' => 'بيسحب من الاحتياطي',
+                            'warning' => 'قرب يخلص',
+                            default => 'في الحدود',
+                        },
+                    ])
+                    ->totals(['خامات مقدّرة', 'مصنعية مقدّرة', 'المقدّر', 'الاحتياطي', 'الفعلي', 'ملتزم بيه', 'المتبقي']),
                 // For estimates approved before budgets existed; new approvals build it on their own.
                 Tables\Actions\Action::make('generate')
                     ->label('اعمل الميزانية من المقايسة المعتمدة')

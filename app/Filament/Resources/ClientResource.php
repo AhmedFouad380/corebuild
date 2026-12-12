@@ -2,11 +2,13 @@
 
 namespace App\Filament\Resources;
 
+use App\Exceptions\BusinessRuleException;
 use App\Filament\Resources\ClientResource\Pages;
 use App\Models\Client;
 use App\Models\User;
 use Filament\Forms;
 use Filament\Forms\Form;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -17,9 +19,13 @@ class ClientResource extends Resource
     protected static ?string $model = Client::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-user-group';
+
     protected static ?string $modelLabel = 'عميل';
+
     protected static ?string $pluralModelLabel = 'العملاء';
+
     protected static ?string $navigationGroup = 'العملاء والعقود';
+
     protected static ?int $navigationSort = 1;
 
     public static function form(Form $form): Form
@@ -98,7 +104,7 @@ class ClientResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('city')
                     ->label('المدينة / المحافظة')
-                    ->options(fn () => \App\Models\Client::whereNotNull('city')->distinct()->pluck('city', 'city')),
+                    ->options(fn () => Client::whereNotNull('city')->distinct()->pluck('city', 'city')),
                 Tables\Filters\Filter::make('has_projects')
                     ->label('لديه مشاريع قيد التنفيذ')
                     ->query(fn ($query) => $query->whereHas('projects', fn ($q) => $q->where('status', 'in_progress'))),
@@ -118,13 +124,19 @@ class ClientResource extends Resource
             ->actions([
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),
+                Tables\Actions\Action::make('statement')
+                    ->label('كشف حساب')
+                    ->icon('heroicon-o-document-chart-bar')
+                    ->color('success')
+                    ->visible(fn (): bool => Pages\ClientStatement::canViewStatements())
+                    ->url(fn (Client $record) => static::getUrl('statement', ['record' => $record])),
                 Tables\Actions\Action::make('portal_access')
                     ->authorize(fn (): bool => (bool) auth()->user()?->can('manage_clients'))
                     ->label(fn (Client $record) => $record->user_id ? 'حساب البوابة' : 'إنشاء حساب بوابة')
                     ->icon('heroicon-o-key')
                     ->color('info')
                     ->modalHeading(fn (Client $record) => "حساب دخول بوابة العملاء: {$record->name}")
-                    ->modalDescription(fn () => 'يدخل العميل من: ' . url('/client') . ' ويرى مشاريعه فقط بدون أي تعديل.')
+                    ->modalDescription(fn () => 'يدخل العميل من: '.url('/client').' ويرى مشاريعه فقط بدون أي تعديل.')
                     ->fillForm(fn (Client $record) => ['email' => $record->user?->email ?? $record->email])
                     ->form([
                         Forms\Components\TextInput::make('email')
@@ -145,7 +157,7 @@ class ClientResource extends Resource
 
                         // A staff account must never be turned into a client login.
                         if ($user && $user->roles()->where('name', '!=', 'client')->exists()) {
-                            throw new \App\Exceptions\BusinessRuleException('هذا العميل مربوط بحساب موظف. اربطه بحساب آخر من شاشة تعديل العميل.');
+                            throw new BusinessRuleException('هذا العميل مربوط بحساب موظف. اربطه بحساب آخر من شاشة تعديل العميل.');
                         }
 
                         $user ??= new User(['name' => $record->name]);
@@ -158,9 +170,9 @@ class ClientResource extends Resource
 
                         $record->update(['user_id' => $user->id]);
 
-                        \Filament\Notifications\Notification::make()
+                        Notification::make()
                             ->title('تم حفظ حساب البوابة')
-                            ->body('رابط الدخول: ' . url('/client'))
+                            ->body('رابط الدخول: '.url('/client'))
                             ->success()
                             ->send();
                     }),
@@ -196,6 +208,7 @@ class ClientResource extends Resource
             'index' => Pages\ListClients::route('/'),
             'create' => Pages\CreateClient::route('/create'),
             'edit' => Pages\EditClient::route('/{record}/edit'),
+            'statement' => Pages\ClientStatement::route('/{record}/statement'),
         ];
     }
 }

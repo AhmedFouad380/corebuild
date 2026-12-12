@@ -2,14 +2,17 @@
 
 namespace App\Models;
 
+use App\Enums\ServiceScope;
+use App\Enums\TreasuryTransactionType;
 use App\Traits\LogsProjectActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 class Project extends Model
 {
-    use SoftDeletes, LogsProjectActivity;
+    use LogsProjectActivity, SoftDeletes;
 
     protected $fillable = [
         'contract_id',
@@ -56,8 +59,9 @@ class Project extends Model
         'contingency_total' => 'decimal:2',
         'budget_locked_at' => 'datetime',
         'schedule_approved_at' => 'datetime',
+        'custody_low_alerted_at' => 'datetime',
         'execution_started_at' => 'date',
-        'service_scope' => \App\Enums\ServiceScope::class,
+        'service_scope' => ServiceScope::class,
         'area_m2' => 'decimal:2',
         'design_fee' => 'decimal:2',
     ];
@@ -171,6 +175,11 @@ class Project extends Model
         return $this->hasMany(CraftsmanAssignment::class)->orderBy('start_date')->orderBy('id');
     }
 
+    public function craftsmanPayments()
+    {
+        return $this->hasMany(CraftsmanPayment::class);
+    }
+
     public function takeoffSpaces()
     {
         return $this->hasMany(TakeoffSpace::class)->orderBy('sort_order')->orderBy('id');
@@ -263,7 +272,7 @@ class Project extends Model
     public function getTransferredManagementFeesAttribute(): float
     {
         return (float) $this->treasuryTransactions()
-            ->where('transaction_type', \App\Enums\TreasuryTransactionType::ProfitTransferOut)
+            ->where('transaction_type', TreasuryTransactionType::ProfitTransferOut)
             ->sum('amount');
     }
 
@@ -281,12 +290,12 @@ class Project extends Model
     public function getDelayedSubPhasesCountAttribute(): int
     {
         $count = 0;
-        $today = \Illuminate\Support\Carbon::today();
+        $today = Carbon::today();
 
         foreach ($this->phases as $phase) {
             foreach ($phase->subPhases as $subPhase) {
-                if (($subPhase->status === 'in_progress' || $subPhase->status === 'submitted') 
-                    && $subPhase->expected_end_date 
+                if (($subPhase->status === 'in_progress' || $subPhase->status === 'submitted')
+                    && $subPhase->expected_end_date
                     && $today->isAfter($subPhase->expected_end_date)) {
                     $count++;
                 }
@@ -305,7 +314,7 @@ class Project extends Model
             return false;
         }
 
-        if ($this->expected_end_date && \Illuminate\Support\Carbon::today()->isAfter($this->expected_end_date)) {
+        if ($this->expected_end_date && Carbon::today()->isAfter($this->expected_end_date)) {
             return true;
         }
 

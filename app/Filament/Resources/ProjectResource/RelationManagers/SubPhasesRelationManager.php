@@ -2,23 +2,34 @@
 
 namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
+use App\Enums\NotificationType;
+use App\Models\ProjectPaymentMilestone;
 use App\Models\ProjectSubPhase;
 use App\Models\SubPhaseSubmission;
 use App\Models\User;
+use App\Services\Notifications\Links;
+use App\Services\Notifications\Notifier;
+use App\Services\Notifications\Recipients;
+use App\Services\ProjectActivityLogger;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 
 class SubPhasesRelationManager extends RelationManager
 {
     protected static string $relationship = 'subPhases';
+
     protected static ?string $title = 'بنود ومراحل التنفيذ الفردية (إنجاز واعتماد كل بند منفصل)';
+
     protected static ?string $modelLabel = 'بند تنفيذي';
+
     protected static ?string $pluralModelLabel = 'البنود التنفيذية الفردية';
 
     /** @var array<int, ProjectSubPhase>|null Locked stages of this project (ProjectSubPhase::locksFor). */
@@ -32,11 +43,11 @@ class SubPhasesRelationManager extends RelationManager
         return $this->stageLocks[$record->id] ?? null;
     }
 
-    /** @var array<int, \App\Models\ProjectPaymentMilestone>|null Stages waiting for a payment (ProjectSubPhase::paymentLocksFor). */
+    /** @var array<int, ProjectPaymentMilestone>|null Stages waiting for a payment (ProjectSubPhase::paymentLocksFor). */
     protected ?array $paymentLocks = null;
 
     /** The unpaid payment this stage waits for, if it has not started yet. */
-    protected function paymentLock(ProjectSubPhase $record): ?\App\Models\ProjectPaymentMilestone
+    protected function paymentLock(ProjectSubPhase $record): ?ProjectPaymentMilestone
     {
         $this->paymentLocks ??= ProjectSubPhase::paymentLocksFor($this->getOwnerRecord()->id);
 
@@ -79,6 +90,13 @@ class SubPhasesRelationManager extends RelationManager
         return $table
             // Workers only see the sub-phases assigned to them (ProjectSubPhase::scopeVisibleTo).
             ->modifyQueryUsing(fn (Builder $query) => $query->visibleTo(auth()->user()))
+            // The order the work is done in: by phase, then by stage inside it (as in the phases tree).
+            // (the relationship already joins project_phases)
+            ->defaultSort(fn (Builder $query) => $query
+                ->orderBy('project_phases.order_index')
+                ->orderBy('project_sub_phases.project_phase_id')
+                ->orderBy('project_sub_phases.order_index')
+                ->orderBy('project_sub_phases.id'))
             ->recordTitleAttribute('name')
             ->columns([
                 Tables\Columns\TextColumn::make('phase.name')
@@ -149,7 +167,6 @@ class SubPhasesRelationManager extends RelationManager
                         default => 'gray',
                     }),
             ])
-            ->defaultSort('project_phase_id')
             ->filters([
                 Tables\Filters\SelectFilter::make('status')
                     ->label('حالة البند')
@@ -201,13 +218,13 @@ class SubPhasesRelationManager extends RelationManager
                     ->action(function (ProjectSubPhase $record, array $data) {
                         $record->startWork(
                             startDate: $data['start_date'],
-                            durationDays: (int)$data['duration_days'],
-                            assignedTo: !empty($data['assigned_to']) ? (int)$data['assigned_to'] : null
+                            durationDays: (int) $data['duration_days'],
+                            assignedTo: ! empty($data['assigned_to']) ? (int) $data['assigned_to'] : null
                         );
 
                         Notification::make()
                             ->title("تم بدء العمل على بند [{$record->name}] بنجاح")
-                            ->body("موعد التسليم المتوقع: " . \Illuminate\Support\Carbon::parse($record->expected_end_date)->format('Y-m-d'))
+                            ->body('موعد التسليم المتوقع: '.Carbon::parse($record->expected_end_date)->format('Y-m-d'))
                             ->success()
                             ->send();
                     })
@@ -275,7 +292,7 @@ class SubPhasesRelationManager extends RelationManager
 
                             if ($question->requires_attachment) {
                                 $components[] = Forms\Components\FileUpload::make($attachKey)
-                                    ->label("📷 صورة مطلوبة: " . ($question->attachment_instructions ?: $question->question_text))
+                                    ->label('📷 صورة مطلوبة: '.($question->attachment_instructions ?: $question->question_text))
                                     ->disk('public')
                                     ->directory('submissions')
                                     ->image()
@@ -303,7 +320,7 @@ class SubPhasesRelationManager extends RelationManager
                     })
                     ->action(function (ProjectSubPhase $record, array $data) {
                         DB::transaction(function () use ($record, $data) {
-                            $isApproved = !empty($data['auto_approve']);
+                            $isApproved = ! empty($data['auto_approve']);
 
                             $submission = SubPhaseSubmission::create([
                                 'project_sub_phase_id' => $record->id,
@@ -331,7 +348,7 @@ class SubPhasesRelationManager extends RelationManager
                                 }
                             }
 
-                            if (!empty($data['general_attachment'])) {
+                            if (! empty($data['general_attachment'])) {
                                 $submission->attachments()->create([
                                     'file_path' => $data['general_attachment'],
                                     'file_name' => basename($data['general_attachment']),
@@ -347,11 +364,11 @@ class SubPhasesRelationManager extends RelationManager
                                     'submitted_at' => now(),
                                 ]);
 
-                                \App\Services\ProjectActivityLogger::log(
+                                ProjectActivityLogger::log(
                                     projectId: $record->phase->project_id,
                                     eventType: 'submitted',
                                     title: "رفع إنجاز ومرفقات لبند: {$record->name}",
-                                    description: "قام الفني برفع إجابات الفحص وصور التنفيذ وهو بانتظار اعتماد المشرف.",
+                                    description: 'قام الفني برفع إجابات الفحص وصور التنفيذ وهو بانتظار اعتماد المشرف.',
                                     properties: [
                                         'sub_phase_id' => $record->id,
                                         'sub_phase_name' => $record->name,
@@ -359,6 +376,15 @@ class SubPhasesRelationManager extends RelationManager
                                         'notes' => $data['notes'] ?? null,
                                     ],
                                     userId: auth()->id() ?? 1
+                                );
+
+                                Notifier::send(
+                                    NotificationType::SubPhaseSubmitted,
+                                    Recipients::staff()->permission('approve_subphases')->users($record->phase->supervisor_id),
+                                    title: "إنجاز مستني اعتمادك: {$record->name}",
+                                    body: collect([$record->phase->name, auth()->user()?->name ? 'رفعه '.auth()->user()->name : null, $data['notes'] ?? null])->filter()->join(' · '),
+                                    url: Links::project($record->phase->project_id, 'execution'),
+                                    project: $record->phase->project,
                                 );
                             }
 
@@ -422,7 +448,7 @@ class SubPhasesRelationManager extends RelationManager
                     ->modalHeading(fn (ProjectSubPhase $record) => "سجل إنجاز وصور بند: {$record->name}")
                     ->form(function (ProjectSubPhase $record) {
                         $latest = $record->latestSubmission;
-                        if (!$latest) {
+                        if (! $latest) {
                             return [
                                 Forms\Components\Placeholder::make('no_sub')
                                     ->label('لا يوجد سجلات')
@@ -446,12 +472,12 @@ class SubPhasesRelationManager extends RelationManager
                             $qText = $ans->question?->question_text ?? 'سؤال';
                             $components[] = Forms\Components\Placeholder::make("ans_{$ans->id}")
                                 ->label($qText)
-                                ->content("الإجابة: " . ($ans->answer_value ?: 'بدون إجابة نصية'));
+                                ->content('الإجابة: '.($ans->answer_value ?: 'بدون إجابة نصية'));
 
                             if ($ans->attachment_path) {
                                 $components[] = Forms\Components\Placeholder::make("img_{$ans->id}")
                                     ->label("📷 الصورة المرفقة لـ ({$qText})")
-                                    ->content(new \Illuminate\Support\HtmlString("<img src='/storage/{$ans->attachment_path}' style='max-height: 200px; border-radius: 12px; border: 1px solid #475569;' />"));
+                                    ->content(new HtmlString("<img src='/storage/{$ans->attachment_path}' style='max-height: 200px; border-radius: 12px; border: 1px solid #475569;' />"));
                             }
                         }
 
@@ -475,7 +501,7 @@ class SubPhasesRelationManager extends RelationManager
                                 }
                             });
                         })
-                    ->after(fn () => $this->resetLocks()),
+                        ->after(fn () => $this->resetLocks()),
                 ]),
             ]);
     }

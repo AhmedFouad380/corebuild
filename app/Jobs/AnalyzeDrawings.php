@@ -4,8 +4,12 @@ namespace App\Jobs;
 
 use App\Contracts\DrawingAnalyzer;
 use App\Enums\DrawingAnalysisStatus;
+use App\Enums\NotificationType;
 use App\Models\DrawingAnalysis;
 use App\Models\DrawingAnalysisMessage;
+use App\Services\Notifications\Links;
+use App\Services\Notifications\Notifier;
+use App\Services\Notifications\Recipients;
 use App\Services\Takeoff\ClaudeDrawingAnalyzer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -77,6 +81,9 @@ class AnalyzeDrawings implements ShouldQueue
                 'completed_at' => now(),
             ]);
         });
+
+        $this->notify(NotificationType::DrawingAnalysisCompleted, 'تحليل الرسومات خلص: المسودة جاهزة للمراجعة',
+            $response['data']['reply'] ?? null);
     }
 
     public function failed(?Throwable $e): void
@@ -93,5 +100,16 @@ class AnalyzeDrawings implements ShouldQueue
             'error' => mb_substr($e?->getMessage() ?? 'فشل غير معروف', 0, 2000),
             'completed_at' => now(),
         ]);
+
+        $this->notify(NotificationType::DrawingAnalysisFailed, 'تحليل الرسومات فشل', $this->analysis->error);
+    }
+
+    private function notify(NotificationType $type, string $title, ?string $body): void
+    {
+        $project = $this->analysis->project;
+
+        Notifier::send($type, Recipients::staff()->users($this->analysis->requested_by),
+            title: $title, body: $body ? mb_strimwidth($body, 0, 300, '…') : null,
+            url: $project ? Links::project($project, 'takeoff') : null, project: $project, actor: 0);
     }
 }

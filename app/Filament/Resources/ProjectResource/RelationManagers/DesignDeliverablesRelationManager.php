@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
 use App\Enums\DeliverableStatus;
 use App\Models\DesignDeliverable;
+use App\Models\ProjectPhase;
 use App\Models\ProjectSubPhase;
 use App\Services\DesignDeliverableService;
 use Filament\Forms;
@@ -12,6 +13,8 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /**
  * "تسليمات التصميم": the 2D, the 3D space by space and the execution drawings. The designer
@@ -33,7 +36,7 @@ class DesignDeliverablesRelationManager extends RelationManager
         return false;
     }
 
-    public static function canViewForRecord(\Illuminate\Database\Eloquent\Model $ownerRecord, string $pageClass): bool
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
         return parent::canViewForRecord($ownerRecord, $pageClass)
             && ($ownerRecord->service_scope?->includesDesign() || $ownerRecord->designDeliverables()->exists());
@@ -46,9 +49,24 @@ class DesignDeliverablesRelationManager extends RelationManager
             ->whereIn('project_phase_id', $this->getOwnerRecord()->phases()->select('id'))
             ->where('requires_client_approval', true)
             ->where('status', '!=', 'approved')
-            ->orderBy('project_phase_id')->orderBy('order_index')
+            ->orderBy(ProjectPhase::query()->select('order_index')->whereColumn('project_phases.id', 'project_sub_phases.project_phase_id'))
+            ->orderBy('order_index')
             ->pluck('name', 'id')
             ->all();
+    }
+
+    /** Deliverables grouped by stage, the groups in the order the stages are done (not by name). */
+    protected function stageGroup(): Tables\Grouping\Group
+    {
+        return Tables\Grouping\Group::make('subPhase.name')
+            ->label('المرحلة')
+            ->collapsible()
+            ->orderQueryUsing(fn (Builder $query) => $query
+                ->orderBy(DB::table('project_sub_phases as stage')
+                    ->join('project_phases as stage_phase', 'stage_phase.id', '=', 'stage.project_phase_id')
+                    ->whereColumn('stage.id', 'design_deliverables.project_sub_phase_id')
+                    ->selectRaw('stage_phase.order_index * 10000 + stage.order_index'))
+                ->orderBy('design_deliverables.project_sub_phase_id'));
     }
 
     public function table(Table $table): Table
@@ -57,7 +75,7 @@ class DesignDeliverablesRelationManager extends RelationManager
 
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['subPhase.phase', 'latestVersion'])->withCount('versions'))
-            ->defaultGroup(Tables\Grouping\Group::make('subPhase.name')->label('المرحلة')->collapsible())
+            ->defaultGroup($this->stageGroup())
             ->defaultSort('sort_order')
             ->columns([
                 Tables\Columns\TextColumn::make('title')->label('التسليم')->weight('bold')
@@ -76,6 +94,10 @@ class DesignDeliverablesRelationManager extends RelationManager
                     ->label('إضافة تسليمات')
                     ->icon('heroicon-o-plus')
                     ->authorize(fn () => auth()->user()?->can('create', DesignDeliverable::class))
+                    ->fillForm(fn (array $arguments) => ['stage_id' => $arguments['stage_id'] ?? null])
+                    ->modalHeading(fn (array $arguments) => isset($arguments['stage_id'])
+                        ? 'إضافة تسليمات: '.ProjectSubPhase::find($arguments['stage_id'])?->name
+                        : 'إضافة تسليمات')
                     ->form([
                         Forms\Components\Select::make('stage_id')
                             ->label('المرحلة')
@@ -127,6 +149,20 @@ class DesignDeliverablesRelationManager extends RelationManager
                     ->authorize(fn (DesignDeliverable $record) => auth()->user()?->can('update', $record))
                     ->visible(fn (DesignDeliverable $record) => $record->latestVersion && $record->latestVersion->sent_at === null)
                     ->action(fn (DesignDeliverable $record) => $service()->send($record, auth()->user())),
+                Tables\Actions\Action::make('approve_now')
+                    ->label('اعتماد')
+                    ->icon('heroicon-o-check-circle')
+                    ->color('success')
+                    ->authorize(fn () => (bool) auth()->user()?->can('manage_design_deliverables'))
+                    ->visible(fn (DesignDeliverable $record) => $record->status === DeliverableStatus::WithClient
+                        || ($record->latestVersion && $record->latestVersion->sent_at === null && $record->status->acceptsNewVersion()))
+                    ->modalHeading(fn (DesignDeliverable $record) => "اعتماد {$record->title}")
+                    ->modalDescription('بتعتمد آخر نسخة بالنيابة عن العميل، من غير ما يدخل البوابة. لو النسخة لسه ماتبعتتش هتتبعتله الأول عشان تبقى قدامه. بيتسجل باسمك.')
+                    ->form([Forms\Components\Textarea::make('note')->label('ملاحظة (اختياري)')->placeholder('مثلاً: العميل وافق في اجتماع ١١/١٢')->rows(2)])
+                    ->action(function (DesignDeliverable $record, array $data) use ($service) {
+                        $service()->approveOnBehalf($record, auth()->user(), $data['note'] ?? null);
+                        Notification::make()->title('اتعتمدت')->success()->send();
+                    }),
                 Tables\Actions\Action::make('record_decision')
                     ->label('تسجيل قرار العميل')
                     ->icon('heroicon-o-pencil-square')

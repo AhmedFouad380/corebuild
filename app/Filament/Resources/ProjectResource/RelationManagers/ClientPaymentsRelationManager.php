@@ -2,7 +2,8 @@
 
 namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
-use App\Models\ClientPayment;
+use App\Support\Excel\ExportColumns;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -12,8 +13,11 @@ use Filament\Tables\Table;
 class ClientPaymentsRelationManager extends RelationManager
 {
     protected static string $relationship = 'clientPayments';
+
     protected static ?string $title = 'سندات قبض ودفعات عهدة العميل';
+
     protected static ?string $modelLabel = 'سند قبض / دفعة';
+
     protected static ?string $pluralModelLabel = 'دفعات وعهد العميل';
 
     public function form(Form $form): Form
@@ -24,7 +28,7 @@ class ClientPaymentsRelationManager extends RelationManager
                     ->schema([
                         Forms\Components\TextInput::make('payment_reference')
                             ->label('رقم السند المرجعي')
-                            ->default(fn () => 'RCP-' . date('Y') . '-' . rand(100, 999))
+                            ->default(fn () => 'RCP-'.date('Y').'-'.rand(100, 999))
                             ->required(),
                         Forms\Components\TextInput::make('amount')
                             ->label('المبلغ المستلم')
@@ -95,12 +99,14 @@ class ClientPaymentsRelationManager extends RelationManager
             ])
             ->defaultSort('payment_date', 'desc')
             ->headerActions([
+                ExportExcelAction::make()->filename(fn () => 'سندات قبض '.$this->getOwnerRecord()->name)->columns(fn () => ExportColumns::clientPayments(false))->totals(['المبلغ']),
                 Tables\Actions\CreateAction::make()
                     ->mutateFormDataUsing(function (array $data, RelationManager $livewire): array {
                         $project = $livewire->getOwnerRecord();
                         $data['client_id'] = $project->client_id;
                         $data['contract_id'] = $project->contract_id;
                         $data['received_by'] = auth()->id() ?? 1;
+
                         return $data;
                     }),
             ])

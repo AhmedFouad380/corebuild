@@ -190,6 +190,9 @@ class DetailedScheduleService
 
             // Execution stages built from the estimate take the approved dates.
             app(ExecutionPhasesBuilder::class)->syncDates($project);
+
+            // Material requests drafted for each item, due the day it starts.
+            SupplyPlanService::generateQuietly($project, $by);
         });
     }
 

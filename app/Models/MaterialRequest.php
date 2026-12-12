@@ -35,6 +35,9 @@ class MaterialRequest extends Model
         'rejected_at' => 'datetime',
         'cancelled_at' => 'datetime',
         'over_budget' => 'boolean',
+        'auto_generated' => 'boolean',
+        'engineer_reminded_at' => 'datetime',
+        'admin_reminded_at' => 'datetime',
     ];
 
     protected $attributes = [
@@ -49,6 +52,14 @@ class MaterialRequest extends Model
 
         static::created(function (MaterialRequest $request) {
             $request->forceFill(['number' => 'MR-'.str_pad((string) $request->id, 5, '0', STR_PAD_LEFT)])->saveQuietly();
+        });
+
+        // A new date is a new deadline: its purchase reminders go out again.
+        static::saving(function (MaterialRequest $request) {
+            if ($request->exists && $request->isDirty('needed_by_date')) {
+                $request->engineer_reminded_at = null;
+                $request->admin_reminded_at = null;
+            }
         });
 
         static::saving(function (MaterialRequest $request) {

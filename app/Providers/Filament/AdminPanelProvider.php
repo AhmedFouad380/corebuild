@@ -2,6 +2,13 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\Auth\EditProfile;
+use App\Filament\Resources\ProjectResource;
+use App\Filament\Widgets\ExpensesByCategoryChartWidget;
+use App\Filament\Widgets\LatestProjectsTableWidget;
+use App\Filament\Widgets\MonthlyFinancialChartWidget;
+use App\Filament\Widgets\ProjectProgressComparisonWidget;
+use App\Filament\Widgets\StatsOverviewWidget;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -10,7 +17,7 @@ use Filament\Pages;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
-use Filament\Widgets;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -28,8 +35,17 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login()
             ->databaseTransactions()
-            ->profile(\App\Filament\Pages\Auth\EditProfile::class)
+            ->profile(EditProfile::class, isSimple: false)
+            ->sidebarCollapsibleOnDesktop()
+            ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, fn () => view('filament.hooks.topbar-now'))
+            ->renderHook(
+                PanelsRenderHook::PAGE_SUB_NAVIGATION_SIDEBAR_BEFORE,
+                fn () => view('filament.hooks.project-subnav-toggle'),
+                scopes: ProjectResource::class,
+            )
             ->brandName('إتقان | Etqan')
+            ->databaseNotifications()
+            ->databaseNotificationsPolling('30s')
             ->colors([
                 'primary' => Color::Amber,
                 'gray' => Color::Slate,
@@ -56,11 +72,11 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->widgets([
-                \App\Filament\Widgets\StatsOverviewWidget::class,
-                \App\Filament\Widgets\MonthlyFinancialChartWidget::class,
-                \App\Filament\Widgets\ExpensesByCategoryChartWidget::class,
-                \App\Filament\Widgets\ProjectProgressComparisonWidget::class,
-                \App\Filament\Widgets\LatestProjectsTableWidget::class,
+                StatsOverviewWidget::class,
+                MonthlyFinancialChartWidget::class,
+                ExpensesByCategoryChartWidget::class,
+                ProjectProgressComparisonWidget::class,
+                LatestProjectsTableWidget::class,
             ])
             ->middleware([
                 EncryptCookies::class,

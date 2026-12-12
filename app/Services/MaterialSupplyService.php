@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Enums\MaterialRequestStatus;
+use App\Enums\NotificationLevel;
+use App\Enums\NotificationType;
 use App\Enums\PurchaseOrderStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Models\BudgetLine;
@@ -17,6 +19,9 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseOrderReceipt;
 use App\Models\User;
+use App\Services\Notifications\Links;
+use App\Services\Notifications\Notifier;
+use App\Services\Notifications\Recipients;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -154,6 +159,12 @@ class MaterialSupplyService
                 null,
                 $by->id,
             );
+
+            Notifier::send(NotificationType::MaterialRequestSubmitted, Recipients::staff()->permission('approve_material_requests'),
+                title: "طلب توريد {$request->number} مستني اعتمادك".($request->over_budget ? ' (فوق المقدّر)' : ''),
+                body: $request->over_budget ? 'فوق المقدّر: '.$request->over_budget_note : "من {$by->name}",
+                url: Links::project($request->project_id, 'supply'), project: $request->project, actor: $by,
+                level: $request->over_budget ? NotificationLevel::Urgent : null);
         });
     }
 
@@ -191,6 +202,13 @@ class MaterialSupplyService
                 null,
                 $by->id,
             );
+
+            if ($request->over_budget) {
+                Notifier::send(NotificationType::MaterialRequestOverBudget, Recipients::staff()->projectTeam(),
+                    title: "طلب توريد {$request->number} اتعتمد فوق المقدّر في المقايسة",
+                    body: "{$request->over_budget_note}. اعتمده {$by->name}، والسبب: {$reason}",
+                    url: Links::project($request->project_id, 'supply'), project: $request->project, actor: $by);
+            }
         });
     }
 

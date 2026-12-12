@@ -3,7 +3,9 @@
 @endphp
 <div style="display: flex; flex-direction: column; gap: 24px; width: 100%; margin-bottom: 24px;">
 
-    @include('filament.resources.projects.project-overview-header', ['project' => $project])
+    @if ($showSummary ?? true)
+        @include('filament.resources.projects.project-overview-header', ['project' => $project])
+    @endif
 
     <!-- Phases Cards Grid (مشروعين أو مرحلتين جنب بعض بتصميم مطابق) -->
     <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 24px; width: 100%;">
@@ -23,35 +25,35 @@
 
                 <div>
                     <!-- Top Row: Phase Icon & Status Badge -->
-                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px;">
                         <!-- Phase Number Icon -->
-                        <div style="display: flex; align-items: center; gap: 14px;">
-                            <div style="width: 54px; height: 54px; border-radius: 18px; background: {{ $phaseGradient }}; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 900; color: #ffffff; box-shadow: 0 8px 16px rgba(0,0,0,0.3); border: 2px solid rgba(255,255,255,0.15);">
+                        <div style="display: flex; align-items: center; gap: 12px; min-width: 0;">
+                            <div style="flex-shrink: 0; width: 54px; height: 54px; border-radius: 18px; background: {{ $phaseGradient }}; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 900; color: #ffffff; box-shadow: 0 8px 16px rgba(0,0,0,0.3); border: 2px solid rgba(255,255,255,0.15);">
                                 0{{ $index + 1 }}
                             </div>
                             <div>
-                                <span style="font-size: 12px; font-weight: 800; color: #fbbf24; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.3); padding: 3px 10px; border-radius: 8px;">
-                                    الوزن: {{ number_format($phase->weight, 0) }}% من المشروع
+                                <span title="وزن المرحلة من إجمالي المشروع" style="display: inline-block; white-space: nowrap; font-size: 12px; font-weight: 800; color: #fbbf24; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.3); padding: 3px 10px; border-radius: 8px;">
+                                    الوزن {{ number_format($phase->weight, 0) }}%
                                 </span>
                             </div>
                         </div>
 
                         <!-- Status Pill Badge -->
-                        <div>
+                        <div style="flex-shrink: 0;">
                             @if($isCompleted)
-                                <span style="font-size: 13px; font-weight: 800; padding: 5px 14px; border-radius: 9999px; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); display: inline-flex; align-items: center; gap: 6px;">
+                                <span style="font-size: 13px; font-weight: 800; padding: 5px 14px; border-radius: 9999px; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">
                                     <span style="width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399;"></span>
-                                    مكتملة Completed
+                                    مكتملة
                                 </span>
                             @elseif($inProgress)
-                                <span style="font-size: 13px; font-weight: 800; padding: 5px 14px; border-radius: 9999px; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); display: inline-flex; align-items: center; gap: 6px;">
+                                <span style="font-size: 13px; font-weight: 800; padding: 5px 14px; border-radius: 9999px; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">
                                     <span style="width: 7px; height: 7px; border-radius: 50%; background: #60a5fa; box-shadow: 0 0 8px #60a5fa;"></span>
-                                    قيد التنفيذ In Progress
+                                    قيد التنفيذ
                                 </span>
                             @else
-                                <span style="font-size: 13px; font-weight: 800; padding: 5px 14px; border-radius: 9999px; background: rgba(148, 163, 184, 0.2); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.4); display: inline-flex; align-items: center; gap: 6px;">
+                                <span style="font-size: 13px; font-weight: 800; padding: 5px 14px; border-radius: 9999px; background: rgba(148, 163, 184, 0.2); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.4); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">
                                     <span style="width: 7px; height: 7px; border-radius: 50%; background: #94a3b8;"></span>
-                                    قادمة Upcoming
+                                    قادمة
                                 </span>
                             @endif
                         </div>

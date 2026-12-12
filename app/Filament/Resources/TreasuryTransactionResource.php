@@ -3,12 +3,11 @@
 namespace App\Filament\Resources;
 
 use App\Enums\TransactionDirection;
-use App\Enums\TransactionStatus;
 use App\Enums\TreasuryTransactionType;
 use App\Filament\Resources\TreasuryTransactionResource\Pages;
-use App\Models\Project;
-use App\Models\Treasury;
 use App\Models\TreasuryTransaction;
+use App\Support\Excel\ExportColumns;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -20,9 +19,13 @@ class TreasuryTransactionResource extends Resource
     protected static ?string $model = TreasuryTransaction::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-queue-list';
+
     protected static ?string $modelLabel = 'حركة نقدية / قيد خزينة';
+
     protected static ?string $pluralModelLabel = 'سجل حركات الخزائن وكشف الحساب';
+
     protected static ?string $navigationGroup = 'مالية الشركة والمصروفات العامة';
+
     protected static ?int $navigationSort = 2;
 
     public static function form(Form $form): Form
@@ -104,6 +107,9 @@ class TreasuryTransactionResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->headerActions([
+                ExportExcelAction::make()->filename('حركات الخزائن')->columns(fn () => ExportColumns::treasuryTransactions())->totals([]),
+            ])
             ->columns([
                 Tables\Columns\TextColumn::make('transaction_number')
                     ->label('رقم المعاملة')

@@ -7,6 +7,8 @@ use App\Models\ProjectPaymentMilestone;
 use App\Models\ProjectSubPhase;
 use App\Models\Treasury;
 use App\Services\PaymentPlanService;
+use App\Support\Excel\ExportColumns;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -93,6 +95,7 @@ class PaymentMilestonesRelationManager extends RelationManager
                     ->toggleable(),
             ])
             ->headerActions([
+                ExportExcelAction::make()->filename(fn () => 'دفعات التصميم '.$this->getOwnerRecord()->name)->columns(fn () => ExportColumns::milestones())->totals(['المبلغ']),
                 Tables\Actions\Action::make('payment_plan')
                     ->label('خطة دفعات التصميم')
                     ->icon('heroicon-o-calculator')
@@ -230,7 +233,8 @@ class PaymentMilestonesRelationManager extends RelationManager
         $fee = (float) $project->design_fee;
 
         return new HtmlString(sprintf(
-            'رسوم التصميم: <b>%s</b> ج.م · المتحصّل: <b style="color:#059669">%s</b> ج.م · الباقي: <b style="color:#dc2626">%s</b> ج.م',
+            'رسوم التصميم: <b>%s</b> ج.م · المتحصّل: <b style="color:#059669">%s</b> ج.م · الباقي: <b style="color:#dc2626">%s</b> ج.م'
+            .'<br><span style="font-size:12px;opacity:.75">دي أتعاب الشركة (إيراد) ومش بتدخل في عهدة العميل. فلوس الشغل والخامات بتتسجل في «سندات قبض ودفعات عهدة العميل».</span>',
             number_format($fee ?: $total, 2),
             number_format($paid, 2),
             number_format(max(0, $total - $paid), 2),

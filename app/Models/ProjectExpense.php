@@ -2,14 +2,18 @@
 
 namespace App\Models;
 
-use App\Exceptions\BusinessRuleException;
-
 use App\Enums\MaterialPriceSource;
+use App\Enums\NotificationType;
 use App\Enums\TransactionDirection;
 use App\Enums\TreasuryTransactionType;
-use App\Models\Concerns\GuardsStatusPermissions;
+use App\Exceptions\BusinessRuleException;
+use App\Filament\Resources\ProjectExpenseResource;
 use App\Models\Concerns\BelongsToVisibleProject;
+use App\Models\Concerns\GuardsStatusPermissions;
 use App\Models\Concerns\PostsToTreasury;
+use App\Services\Notifications\Links;
+use App\Services\Notifications\Notifier;
+use App\Services\Notifications\Recipients;
 use App\Support\TreasuryPosting;
 use App\Traits\LogsProjectActivity;
 use Illuminate\Database\Eloquent\Model;
@@ -17,7 +21,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ProjectExpense extends Model
 {
-    use SoftDeletes, LogsProjectActivity, PostsToTreasury, GuardsStatusPermissions, BelongsToVisibleProject;
+    use BelongsToVisibleProject, GuardsStatusPermissions, LogsProjectActivity, PostsToTreasury, SoftDeletes;
 
     protected $fillable = [
         'budget_line_id',
@@ -62,6 +66,22 @@ class ProjectExpense extends Model
             if (empty($expense->created_by)) {
                 $expense->created_by = auth()->id() ?? 1;
             }
+        });
+
+        static::created(function (ProjectExpense $expense) {
+            if ($expense->status !== 'pending_review') {
+                return;
+            }
+
+            Notifier::send(
+                NotificationType::ExpensePendingReview,
+                Recipients::staff()->permission('approve_expenses'),
+                title: 'مصروف مستني مراجعتك: '.number_format((float) $expense->amount, 0).' ج.م',
+                body: collect([$expense->title, $expense->vendor_name ? 'لـ '.$expense->vendor_name : null])->filter()->join(' · ') ?: null,
+                url: Links::resource(ProjectExpenseResource::class, 'edit', ['record' => $expense]),
+                project: $expense->project,
+                actor: $expense->created_by,
+            );
         });
 
         static::saving(function ($expense) {

@@ -5,6 +5,9 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\ClientPaymentResource\Pages;
 use App\Models\ClientPayment;
 use App\Models\Project;
+use App\Models\Treasury;
+use App\Support\Excel\ExportColumns;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -17,9 +20,13 @@ class ClientPaymentResource extends Resource
     protected static ?string $model = ClientPayment::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-credit-card';
+
     protected static ?string $modelLabel = 'سند قبض / دفعة عهدة';
+
     protected static ?string $pluralModelLabel = 'سندات قبض ودفعات العملاء';
+
     protected static ?string $navigationGroup = 'الإدارة المالية والمصروفات';
+
     protected static ?int $navigationSort = 2;
 
     public static function form(Form $form): Form
@@ -50,14 +57,14 @@ class ClientPaymentResource extends Resource
                         Forms\Components\Select::make('treasury_id')
                             ->label('الخزينة المودع بها المبلغ')
                             ->relationship('treasury', 'name')
-                            ->default(fn () => \App\Models\Treasury::getClientCustodyTreasury()?->id)
+                            ->default(fn () => Treasury::getClientCustodyTreasury()?->id)
                             ->searchable()
                             ->preload()
                             ->required()
                             ->helperText('يتم توجيه الدفعة لخزينة عهد المشاريع'),
                         Forms\Components\TextInput::make('payment_reference')
                             ->label('رقم السند المرجعي')
-                            ->default(fn () => 'RCP-' . date('Y') . '-' . rand(100, 999))
+                            ->default(fn () => 'RCP-'.date('Y').'-'.rand(100, 999))
                             ->required()
                             ->unique(ignoreRecord: true),
                         Forms\Components\TextInput::make('amount')
@@ -95,6 +102,9 @@ class ClientPaymentResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->headerActions([
+                ExportExcelAction::make()->filename('سندات قبض العهدة')->columns(fn () => ExportColumns::clientPayments())->totals(['المبلغ']),
+            ])
             ->columns([
                 Tables\Columns\TextColumn::make('payment_reference')
                     ->label('رقم السند')

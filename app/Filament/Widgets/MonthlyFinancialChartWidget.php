@@ -3,7 +3,10 @@
 namespace App\Filament\Widgets;
 
 use App\Models\ClientPayment;
+use App\Models\CompanyExpense;
+use App\Models\Payroll;
 use App\Models\ProjectExpense;
+use App\Models\ProjectPaymentMilestone;
 use Filament\Widgets\ChartWidget;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -11,7 +14,9 @@ use Illuminate\Support\Facades\DB;
 class MonthlyFinancialChartWidget extends ChartWidget
 {
     protected static ?string $heading = '📈 حركة التدفقات المالية الشهرية وأتعاب الإشراف (ج.م)';
+
     protected static ?int $sort = 2;
+
     protected static ?string $maxHeight = '300px';
 
     public static function canView(): bool
@@ -21,9 +26,8 @@ class MonthlyFinancialChartWidget extends ChartWidget
 
     protected function getData(): array
     {
-        $months = collect(range(5, 0))->map(function ($i) {
-            return Carbon::now()->subMonths($i)->format('Y-m');
-        });
+        // From the first of the month: subMonths() from the 31st would skip shorter months.
+        $months = collect(range(5, 0))->map(fn ($i) => Carbon::now()->startOfMonth()->subMonths($i)->format('Y-m'));
 
         $driver = DB::connection()->getDriverName();
         $expenseMonthExpr = match ($driver) {
@@ -50,13 +54,27 @@ class MonthlyFinancialChartWidget extends ChartWidget
             ->pluck('total_fees', 'period')
             ->toArray();
 
+        $paidMonthExpr = match ($driver) {
+            'sqlite' => "strftime('%Y-%m', paid_at)",
+            'pgsql' => "to_char(paid_at, 'YYYY-MM')",
+            default => "DATE_FORMAT(paid_at, '%Y-%m')",
+        };
+
+        // Collected design and visit fees: company revenue, like the management fee.
+        $designFeesPerMonth = ProjectPaymentMilestone::query()
+            ->whereNotNull('paid_at')
+            ->select(DB::raw("{$paidMonthExpr} as period"), DB::raw('SUM(amount) as total'))
+            ->groupBy(DB::raw($paidMonthExpr))
+            ->pluck('total', 'period')
+            ->toArray();
+
         $paymentsPerMonth = ClientPayment::query()
             ->select(DB::raw("{$paymentMonthExpr} as period"), DB::raw('SUM(amount) as total_paid'))
             ->groupBy(DB::raw($paymentMonthExpr))
             ->pluck('total_paid', 'period')
             ->toArray();
 
-        $companyExpensesPerMonth = \App\Models\CompanyExpense::where('status', 'approved')
+        $companyExpensesPerMonth = CompanyExpense::where('status', 'approved')
             ->select(DB::raw("{$expenseMonthExpr} as period"), DB::raw('SUM(amount) as total_amount'))
             ->groupBy(DB::raw($expenseMonthExpr))
             ->pluck('total_amount', 'period')
@@ -68,7 +86,7 @@ class MonthlyFinancialChartWidget extends ChartWidget
             default => "DATE_FORMAT(CONCAT(year, '-', LPAD(month, 2, '00'), '-01'), '%Y-%m')",
         };
 
-        $payrollsPerMonth = \App\Models\Payroll::where('status', 'paid')
+        $payrollsPerMonth = Payroll::where('status', 'paid')
             ->select(DB::raw("{$payrollMonthExpr} as period"), DB::raw('SUM(net_total) as total_net'))
             ->groupBy(DB::raw($payrollMonthExpr))
             ->pluck('total_net', 'period')
@@ -81,11 +99,11 @@ class MonthlyFinancialChartWidget extends ChartWidget
         $companyOutflowData = [];
 
         foreach ($months as $month) {
-            $carbonMonth = Carbon::createFromFormat('Y-m', $month);
+            $carbonMonth = Carbon::createFromFormat('Y-m-d', $month.'-01');
             $labels[] = $carbonMonth->translatedFormat('F Y');
             $expensesData[] = (float) ($expensesPerMonth[$month] ?? 0);
             $paymentsData[] = (float) ($paymentsPerMonth[$month] ?? 0);
-            $feesData[] = (float) ($feesPerMonth[$month] ?? 0);
+            $feesData[] = (float) ($feesPerMonth[$month] ?? 0) + (float) ($designFeesPerMonth[$month] ?? 0);
             $compExp = (float) ($companyExpensesPerMonth[$month] ?? 0);
             $payr = (float) ($payrollsPerMonth[$month] ?? 0);
             $companyOutflowData[] = $compExp + $payr;
@@ -94,7 +112,7 @@ class MonthlyFinancialChartWidget extends ChartWidget
         return [
             'datasets' => [
                 [
-                    'label' => 'سداد دفعات العملاء (وارد)',
+                    'label' => 'دفعات عهدة العملاء (وارد)',
                     'data' => $paymentsData,
                     'backgroundColor' => 'rgba(16, 185, 129, 0.2)',
                     'borderColor' => '#10b981',
@@ -108,7 +126,7 @@ class MonthlyFinancialChartWidget extends ChartWidget
                     'fill' => true,
                 ],
                 [
-                    'label' => 'أتعاب الإشراف (إيراد الشركة)',
+                    'label' => 'إيرادات الشركة (إشراف + رسوم تصميم)',
                     'data' => $feesData,
                     'backgroundColor' => 'rgba(245, 158, 11, 0.2)',
                     'borderColor' => '#f59e0b',

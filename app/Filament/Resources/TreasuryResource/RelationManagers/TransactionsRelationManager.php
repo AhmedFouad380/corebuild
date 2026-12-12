@@ -4,6 +4,8 @@ namespace App\Filament\Resources\TreasuryResource\RelationManagers;
 
 use App\Enums\TransactionDirection;
 use App\Enums\TreasuryTransactionType;
+use App\Support\Excel\ExportColumns;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -13,8 +15,11 @@ use Filament\Tables\Table;
 class TransactionsRelationManager extends RelationManager
 {
     protected static string $relationship = 'transactions';
+
     protected static ?string $title = 'سجل الحركات والمعاملات النقدية';
+
     protected static ?string $modelLabel = 'حركة نقدية';
+
     protected static ?string $pluralModelLabel = 'حركات الخزينة';
 
     public function form(Form $form): Form
@@ -33,6 +38,9 @@ class TransactionsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->headerActions([
+                ExportExcelAction::make()->filename(fn () => 'حركات '.$this->getOwnerRecord()->name)->columns(fn () => ExportColumns::treasuryTransactions(false))->totals([]),
+            ])
             ->columns([
                 Tables\Columns\TextColumn::make('transaction_number')
                     ->label('رقم الحركة')

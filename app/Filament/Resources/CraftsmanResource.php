@@ -22,10 +22,15 @@ class CraftsmanResource extends Resource
     protected static ?string $model = Craftsman::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-wrench-screwdriver';
+
     protected static ?string $modelLabel = 'صنايعي';
+
     protected static ?string $pluralModelLabel = 'الصنايعية ومقاولي الباطن';
+
     protected static ?string $navigationGroup = 'الخامات والتوريد';
+
     protected static ?int $navigationSort = 3;
+
     protected static ?string $recordTitleAttribute = 'name';
 
     public static function form(Form $form): Form
@@ -165,6 +170,7 @@ class CraftsmanResource extends Resource
     {
         return [
             RelationManagers\AssignmentsRelationManager::class,
+            RelationManagers\PaymentsRelationManager::class,
         ];
     }
 

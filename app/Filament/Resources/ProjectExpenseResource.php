@@ -2,12 +2,14 @@
 
 namespace App\Filament\Resources;
 
-use App\Filament\Resources\ProjectExpenseResource\Pages;
 use App\Filament\Forms\ExpenseItemsSection;
-use App\Models\ExpenseCategory;
+use App\Filament\Resources\ProjectExpenseResource\Pages;
 use App\Models\Project;
 use App\Models\ProjectExpense;
 use App\Models\ProjectPhase;
+use App\Models\Treasury;
+use App\Support\Excel\ExportColumns;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -20,9 +22,13 @@ class ProjectExpenseResource extends Resource
     protected static ?string $model = ProjectExpense::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-banknotes';
+
     protected static ?string $modelLabel = 'فاتورة / مصروف';
+
     protected static ?string $pluralModelLabel = 'مصروفات وفواتير المشاريع';
+
     protected static ?string $navigationGroup = 'الإدارة المالية والمصروفات';
+
     protected static ?int $navigationSort = 1;
 
     public static function form(Form $form): Form
@@ -145,21 +151,22 @@ class ProjectExpenseResource extends Resource
                             ->default('client_custody')
                             ->required()
                             ->reactive()
-                            ->afterStateUpdated(fn (?string $state, Forms\Set $set) => $set('treasury_id', \App\Models\ProjectExpense::defaultTreasuryIdFor($state))),
+                            ->afterStateUpdated(fn (?string $state, Forms\Set $set) => $set('treasury_id', ProjectExpense::defaultTreasuryIdFor($state))),
                         Forms\Components\Select::make('treasury_id')
                             ->visible(fn (Forms\Get $get) => $get('payment_source') !== 'supervisor_pocket')
                             ->label('الخزينة المنصرف منها المبلغ')
                             ->relationship('treasury', 'name')
-                            ->default(fn () => \App\Models\Treasury::getClientCustodyTreasury()?->id)
+                            ->default(fn () => Treasury::getClientCustodyTreasury()?->id)
                             ->searchable()
                             ->preload()
                             ->helperText(function (Forms\Get $get) {
                                 if (($projectId = $get('project_id')) && auth()->user()?->canSeeProjectFinancials()) {
-                                    $project = \App\Models\Project::find($projectId);
+                                    $project = Project::find($projectId);
                                     if ($project) {
-                                        return "رصيد عهدة المشروع المتاح: " . number_format($project->client_balance, 2) . " ج.م";
+                                        return 'رصيد عهدة المشروع المتاح: '.number_format($project->client_balance, 2).' ج.م';
                                     }
                                 }
+
                                 return 'يتم الخصم من خزينة عهد ومشاريع العملاء';
                             }),
                         Forms\Components\Select::make('status')
@@ -171,10 +178,10 @@ class ProjectExpenseResource extends Resource
                                 'rejected' => 'مرفوض',
                             ])
                             // Approving needs approve_expenses (also enforced in the model).
-                            ->default(fn () => \App\Models\ProjectExpense::userCanSetStatus('approved') ? 'approved' : 'pending_review')
-                            ->disableOptionWhen(fn (string $value, ?\App\Models\ProjectExpense $record) => $value === 'approved'
+                            ->default(fn () => ProjectExpense::userCanSetStatus('approved') ? 'approved' : 'pending_review')
+                            ->disableOptionWhen(fn (string $value, ?ProjectExpense $record) => $value === 'approved'
                                 && $record?->status !== 'approved'
-                                && ! \App\Models\ProjectExpense::userCanSetStatus('approved'))
+                                && ! ProjectExpense::userCanSetStatus('approved'))
                             ->required(),
                         Forms\Components\FileUpload::make('invoice_receipt_file')
                             ->label('صورة الفاتورة / الإيصال المرفق')
@@ -188,6 +195,9 @@ class ProjectExpenseResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->headerActions([
+                ExportExcelAction::make()->filename('مصروفات المشاريع')->columns(fn () => ExportColumns::projectExpenses())->totals(ExportColumns::projectExpenseTotals()),
+            ])
             ->columns([
                 Tables\Columns\TextColumn::make('expense_date')
                     ->label('التاريخ')

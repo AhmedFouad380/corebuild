@@ -172,6 +172,15 @@
                 <span style="{{ $tileLabel }}">رصيد العهدة</span>
                 <span style="{{ $tileValue }}color:{{ (float) $project->client_balance >= 0 ? '#34d399' : '#f87171' }};">{{ number_format((float) $project->client_balance, 0) }} <span style="font-size:12px;color:#94a3b8;">ج.م</span></span>
                 <span style="{{ $tileSub }}">مدفوع {{ number_format((float) $project->total_paid_by_client, 0) }} · أتعاب {{ number_format((float) $project->total_management_fees, 0) }}</span>
+                @if (isset($custody) && $custody['need'] > 0)
+                    @if ($custody['status'] === \App\Services\CustodyForecast::OK)
+                        <span style="font-size:11px;font-weight:700;color:#34d399;">✔ تكفي الـ {{ $custody['days'] }} يوم الجايين ({{ number_format($custody['need'], 0) }})</span>
+                    @else
+                        <span style="font-size:11px;font-weight:800;color:{{ $custody['status'] === 'empty' ? '#f87171' : '#fbbf24' }};" title="{{ collect($custody['needs'])->map(fn ($v, $k) => $k.': '.number_format($v, 0))->join(' · ') }}">
+                            ⚠ الـ {{ $custody['days'] }} يوم الجايين محتاجين {{ number_format($custody['need'], 0) }} · اطلب {{ number_format($custody['request'], 0) }}
+                        </span>
+                    @endif
+                @endif
             </div>
         @endif
     </div>

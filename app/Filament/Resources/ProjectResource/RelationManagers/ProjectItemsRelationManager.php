@@ -13,6 +13,7 @@ use App\Models\ProjectItem;
 use App\Models\ProjectSubPhase;
 use App\Models\WorkItem;
 use App\Services\ProjectItemsService;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
@@ -254,6 +255,21 @@ class ProjectItemsRelationManager extends RelationManager
                     ->relationship('craftsman', 'name'),
             ])
             ->headerActions([
+                ExportExcelAction::make()
+                    ->filename(fn () => 'بنود الأعمال - '.$this->getOwnerRecord()->name)
+                    ->columns(fn () => array_filter([
+                        'الباب' => fn (ProjectItem $i) => $i->section?->getLabel(),
+                        'البند' => 'name',
+                        'الكمية' => fn (ProjectItem $i) => (float) $i->quantity,
+                        'الوحدة' => fn (ProjectItem $i) => $i->unit?->shortLabel(),
+                        'الصنايعي' => 'craftsman.name',
+                        'التنفيذ' => 'subPhase.name',
+                        'الخامات' => static::canSeeMoney() ? fn (ProjectItem $i) => (float) $i->materials_total : null,
+                        'المصنعية' => static::canSeeMoney() ? fn (ProjectItem $i) => (float) $i->labor_total : null,
+                        'الإجمالي' => static::canSeeMoney() ? fn (ProjectItem $i) => (float) $i->total : null,
+                        'ملاحظات' => 'notes',
+                    ]))
+                    ->totals(['الخامات', 'المصنعية', 'الإجمالي']),
                 $this->addFromCatalogAction(),
                 Tables\Actions\CreateAction::make()
                     ->label('بند مخصص')

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\DrawingAnalysisStatus;
+use App\Enums\ServiceScope;
 use App\Enums\TakeoffBasis;
 use App\Exceptions\BusinessRuleException;
 use App\Filament\Resources\ProjectResource\Pages\ViewProject;
@@ -13,10 +14,10 @@ use App\Models\DrawingAnalysis;
 use App\Models\ProjectActivityLog;
 use App\Models\ProjectSubPhase;
 use App\Models\TakeoffApproval;
-use App\Models\TakeoffSpace;
 use App\Models\User;
 use App\Services\EstimateService;
 use App\Services\TakeoffApprovalService;
+use App\Services\TakeoffService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -60,6 +61,22 @@ class TakeoffApprovalTest extends TestCase
         $this->assertTrue($this->approvals->isApproved($this->project));
         $this->assertSame('approved', $this->stage(4)->status);
         $this->assertArrayNotHasKey($this->stages[5]->id, ProjectSubPhase::locksFor($this->project->id));
+    }
+
+    public function test_approving_the_takeoff_fills_the_project_items_for_the_estimate(): void
+    {
+        $this->approveDesignStages();
+        $this->addTakeoff();
+
+        $this->approvals->approve($this->project, 'site', $this->site);
+        $this->assertSame(0, $this->project->items()->count(), 'one side is not enough');
+
+        $this->approvals->approve($this->project, 'office', $this->office);
+
+        $item = $this->project->items()->sole();
+        $this->assertSame('بورسلين أرضيات', $item->name);
+        $this->assertEqualsWithDelta(20.0, (float) $item->quantity, 0.001, '4 × 5 m bedroom floor');
+        $this->assertSame('same', app(TakeoffService::class)->comparison($this->project)->first()['status']);
     }
 
     public function test_one_person_with_both_permissions_can_approve_both_sides(): void
@@ -149,7 +166,7 @@ class TakeoffApprovalTest extends TestCase
     {
         $this->approveDesignStages();
         $this->addTakeoff();
-        $takeoff = app(\App\Services\TakeoffService::class);
+        $takeoff = app(TakeoffService::class);
         $takeoff->apply($this->project, $takeoff->comparison($this->project)->keys()->all());
 
         try {
@@ -168,9 +185,9 @@ class TakeoffApprovalTest extends TestCase
 
     public function test_execution_projects_issue_estimates_without_takeoff_approval(): void
     {
-        $this->project->update(['service_scope' => \App\Enums\ServiceScope::Execution]);
+        $this->project->update(['service_scope' => ServiceScope::Execution]);
         $this->addTakeoff();
-        $takeoff = app(\App\Services\TakeoffService::class);
+        $takeoff = app(TakeoffService::class);
         $takeoff->apply($this->project, $takeoff->comparison($this->project)->keys()->all());
 
         $estimate = app(EstimateService::class)->issue($this->project->fresh(), ['duration_months' => 3]);

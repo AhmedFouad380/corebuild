@@ -9,9 +9,13 @@ use Illuminate\Database\Eloquent\Model;
 class ProjectPhasesCardsWidget extends Widget
 {
     protected static string $view = 'filament.resources.projects.phases-cards-widget';
-    protected int | string | array $columnSpan = 'full';
+
+    protected int|string|array $columnSpan = 'full';
 
     public ?Model $record = null;
+
+    /** The KPI header above the cards; the new overview page shows it on its own. */
+    public bool $showSummary = true;
 
     public function getProject(): ?Project
     {
@@ -37,6 +41,7 @@ class ProjectPhasesCardsWidget extends Widget
 
             return $this->record->load($relations);
         }
+
         return null;
     }
 }

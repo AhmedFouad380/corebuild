@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\ProjectType;
+use App\Enums\ServiceScope;
 use App\Filament\Resources\ProjectResource\Pages;
 use App\Filament\Resources\ProjectResource\RelationManagers\ActivityLogsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\BudgetRelationManager;
@@ -19,15 +21,19 @@ use App\Filament\Resources\ProjectResource\RelationManagers\PurchaseOrdersRelati
 use App\Filament\Resources\ProjectResource\RelationManagers\ScheduleRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\SubPhasesRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\TakeoffSpacesRelationManager;
-use App\Enums\ServiceScope;
+use App\Filament\Resources\ProjectResource\Support\ProjectSections;
 use App\Models\Contract;
 use App\Models\Project;
 use App\Models\ProjectTemplate;
+use App\Services\ProjectAlerts;
 use App\Services\ProjectCloneService;
+use App\Support\Excel\ExportExcelAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Infolists;
+use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
+use Filament\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -38,9 +44,13 @@ class ProjectResource extends Resource
     protected static ?string $model = Project::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-building-office-2';
+
     protected static ?string $modelLabel = 'مشروع';
+
     protected static ?string $pluralModelLabel = 'المشاريع التنفيذية';
+
     protected static ?string $navigationGroup = 'إدارة المشاريع والتنفيذ';
+
     protected static ?int $navigationSort = 1;
 
     public static function form(Form $form): Form
@@ -70,7 +80,7 @@ class ProjectResource extends Resource
                             ->required(),
                         Forms\Components\TextInput::make('project_code')
                             ->label('كود المشروع')
-                            ->default(fn () => 'PRJ-' . date('Y') . '-' . rand(100, 999))
+                            ->default(fn () => 'PRJ-'.date('Y').'-'.rand(100, 999))
                             ->required()
                             ->unique(ignoreRecord: true),
                         Forms\Components\TextInput::make('name')
@@ -246,6 +256,32 @@ class ProjectResource extends Resource
             // Search box over name / code / client / address (see ListProjects::applySearchToTableQuery).
             ->searchable()
             ->searchPlaceholder('ابحث بالاسم أو الكود أو العميل أو العنوان')
+            ->headerActions([
+                ExportExcelAction::make()
+                    ->filename('المشاريع')
+                    ->columns(function () {
+                        $money = (bool) auth()->user()?->canSeeProjectFinancials();
+                        $statuses = ['planned' => 'مخطط', 'in_progress' => 'قيد التنفيذ', 'on_hold' => 'معلق', 'completed' => 'مكتمل', 'cancelled' => 'ملغي'];
+
+                        return array_filter([
+                            'الكود' => 'project_code',
+                            'المشروع' => 'name',
+                            'العميل' => 'client.name',
+                            'مدير المشروع' => 'projectManager.name',
+                            'نطاق الخدمة' => 'service_scope',
+                            'الحالة' => fn (Project $p) => $statuses[$p->status] ?? $p->status,
+                            'البداية' => 'start_date',
+                            'النهاية المتوقعة' => 'expected_end_date',
+                            'الإنجاز %' => fn (Project $p) => (float) $p->progress_percentage,
+                            'المصروفات المعتمدة' => $money ? fn (Project $p) => (float) $p->total_expenses_amount : null,
+                            'أتعاب الإشراف' => $money ? fn (Project $p) => (float) $p->total_management_fees : null,
+                            'إجمالي على العميل' => $money ? fn (Project $p) => (float) $p->total_cost_to_client : null,
+                            'العهدة المسددة' => $money ? fn (Project $p) => (float) $p->total_paid_by_client : null,
+                            'رصيد العهدة' => $money ? fn (Project $p) => (float) $p->client_balance : null,
+                        ]);
+                    })
+                    ->totals(['المصروفات المعتمدة', 'أتعاب الإشراف', 'إجمالي على العميل', 'العهدة المسددة', 'رصيد العهدة']),
+            ])
             ->columns([
                 Tables\Columns\Layout\View::make('filament.resources.projects.project-card'),
             ])
@@ -321,7 +357,7 @@ class ProjectResource extends Resource
                     ])
                     ->action(function (Project $record, array $data) {
                         $template = ProjectTemplate::findOrFail($data['template_id']);
-                        $service = new ProjectCloneService();
+                        $service = new ProjectCloneService;
                         $service->cloneTemplateToProject($record, $template);
                         $record->update(['project_template_id' => $template->id]);
 
@@ -335,7 +371,7 @@ class ProjectResource extends Resource
             ]);
     }
 
-    public static function infolist(Forms\Form|Infolists\Infolist $infolist): Infolists\Infolist
+    public static function infolist(Form|Infolists\Infolist $infolist): Infolists\Infolist
     {
         $canSeeMoney = fn (): bool => (bool) auth()->user()?->canSeeProjectFinancials();
 
@@ -358,7 +394,7 @@ class ProjectResource extends Resource
                         Infolists\Components\TextEntry::make('project_type')
                             ->label('نوع المشروع')
                             ->badge()
-                            ->formatStateUsing(fn (?string $state) => \App\Enums\ProjectType::tryFrom((string) $state)?->getLabel() ?? $state),
+                            ->formatStateUsing(fn (?string $state) => ProjectType::tryFrom((string) $state)?->getLabel() ?? $state),
                         Infolists\Components\TextEntry::make('service_scope')
                             ->label('نطاق الخدمة')
                             ->badge()
@@ -503,12 +539,61 @@ class ProjectResource extends Resource
         ];
     }
 
+    /**
+     * The project's side menu: the overview, then a page per section, each with a count of what
+     * waits there. Only on the new pages: the old page and the edit form keep their own layout.
+     *
+     * @return array<NavigationItem>
+     */
+    public static function getRecordSubNavigation(Page $page): array
+    {
+        $onNewPages = ($page instanceof Pages\ViewProjectV2) || ($page instanceof Pages\ProjectSectionPage) || ($page instanceof Pages\ProjectStatement);
+
+        if (! $onNewPages) {
+            return [];
+        }
+
+        /** @var Project $project */
+        $project = $page->getRecord();
+        $counts = app(ProjectAlerts::class)->countsBySection(app(ProjectAlerts::class)->for($project, auth()->user()));
+
+        $items = [
+            NavigationItem::make('نظرة عامة')
+                ->icon('heroicon-o-home')
+                ->url(static::getUrl('view', ['record' => $project]))
+                ->isActiveWhen(fn (): bool => $page instanceof Pages\ViewProjectV2)
+                ->badge(array_sum($counts) ?: null, 'danger'),
+        ];
+
+        foreach (ProjectSections::visibleManagers($project) as $key => $managers) {
+            $definition = ProjectSections::all()[$key];
+
+            $items[] = NavigationItem::make($definition['label'])
+                ->icon($definition['icon'])
+                ->url(ProjectSections::url($project, $key))
+                ->isActiveWhen(fn (): bool => ($page instanceof Pages\ProjectSectionPage && $page::sectionKey() === $key)
+                    || ($key === 'accounts' && $page instanceof Pages\ProjectStatement))
+                ->badge(($counts[$key] ?? 0) ?: null, 'danger');
+        }
+
+        return $items;
+    }
+
     public static function getPages(): array
     {
         return [
             'index' => Pages\ListProjects::route('/'),
             'create' => Pages\CreateProject::route('/create'),
-            'view' => Pages\ViewProject::route('/{record}'),
+            'view' => Pages\ViewProjectV2::route('/{record}'),
+            'design' => Pages\ProjectDesign::route('/{record}/design'),
+            'takeoff' => Pages\ProjectTakeoff::route('/{record}/takeoff'),
+            'execution' => Pages\ProjectExecution::route('/{record}/execution'),
+            'phases' => Pages\ProjectPhases::route('/{record}/phases'),
+            'supply' => Pages\ProjectSupply::route('/{record}/supply'),
+            'accounts' => Pages\ProjectAccounts::route('/{record}/accounts'),
+            'activity' => Pages\ProjectActivity::route('/{record}/activity'),
+            'view-old' => Pages\ViewProject::route('/{record}/old'),
+            'statement' => Pages\ProjectStatement::route('/{record}/statement'),
             'edit' => Pages\EditProject::route('/{record}/edit'),
         ];
     }

@@ -2,16 +2,21 @@
 
 namespace App\Models;
 
+use App\Enums\DeliverableStatus;
 use App\Exceptions\BusinessRuleException;
+use App\Services\CraftsmanPaymentService;
+use App\Services\ProjectActivityLogger;
+use App\Support\StageCompletion;
 use App\Traits\LogsProjectActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 class ProjectSubPhase extends Model
 {
-    use SoftDeletes, LogsProjectActivity;
+    use LogsProjectActivity, SoftDeletes;
 
     protected $fillable = [
         'project_phase_id',
@@ -76,7 +81,7 @@ class ProjectSubPhase extends Model
             if ($subPhase->status === 'approved' && $subPhase->requires_client_approval) {
                 $deliverables = $subPhase->deliverables()->get();
 
-                if ($deliverables->isEmpty() || $deliverables->contains(fn ($d) => $d->status !== \App\Enums\DeliverableStatus::Approved)) {
+                if ($deliverables->isEmpty() || $deliverables->contains(fn ($d) => $d->status !== DeliverableStatus::Approved)) {
                     throw BusinessRuleException::locked(
                         "المرحلة [{$subPhase->name}] بتتعتمد بموافقة العميل على كل تسليماتها."
                     );
@@ -85,11 +90,11 @@ class ProjectSubPhase extends Model
 
             // A stage that completes itself (takeoff approved, estimate approved...) waits for that.
             if ($subPhase->status === 'approved' && $subPhase->completes_on
-                && ! \App\Support\StageCompletion::isMet($subPhase->phase->project, $subPhase->completes_on)) {
+                && ! StageCompletion::isMet($subPhase->phase->project, $subPhase->completes_on)) {
                 throw BusinessRuleException::locked(sprintf(
                     'المرحلة [%s] بتتعتمد أوتوماتيك بعد %s.',
                     $subPhase->name,
-                    \App\Support\StageCompletion::RULES[$subPhase->completes_on] ?? $subPhase->completes_on,
+                    StageCompletion::RULES[$subPhase->completes_on] ?? $subPhase->completes_on,
                 ));
             }
 
@@ -130,18 +135,31 @@ class ProjectSubPhase extends Model
      * Locked stages of a project, keyed by sub-phase id, with the earliest unapproved stage
      * that holds each one back. One query for a whole table.
      *
+     * Stages the client approves (2D, 3D, full 2D) run in parallel: they wait only for the
+     * internal stages before them (the site visit), not for each other. Every other stage
+     * (takeoff, estimate...) still waits for all the stages before it.
+     *
      * @return array<int, ProjectSubPhase>
      */
     public static function locksFor(int $projectId): array
     {
         $locks = [];
-        $blocker = null;
+        $blocker = null;          // earliest unapproved stage
+        $internalBlocker = null;  // earliest unapproved stage that is internal, or locked itself
 
         foreach (static::sequentialChain($projectId) as $stage) {
-            if ($blocker !== null) {
-                $locks[$stage->id] = $blocker;
-            } elseif ($stage->status !== 'approved') {
-                $blocker = $stage;
+            $holder = $stage->requires_client_approval ? $internalBlocker : $blocker;
+
+            if ($holder !== null) {
+                $locks[$stage->id] = $holder;
+            }
+
+            if ($stage->status !== 'approved') {
+                $blocker ??= $stage;
+
+                if (! $stage->requires_client_approval || $holder !== null) {
+                    $internalBlocker ??= $stage;
+                }
             }
         }
 
@@ -264,7 +282,10 @@ class ProjectSubPhase extends Model
 
         $this->phase->recalculateProgress();
 
-        \App\Services\ProjectActivityLogger::log(
+        // The craftsmen booked on this work are owed it now (less the retention until handover).
+        app(CraftsmanPaymentService::class)->onSubPhaseApproved($this);
+
+        ProjectActivityLogger::log(
             projectId: $this->phase->project_id,
             eventType: 'approved',
             title: "اعتماد البند التنفيذي: {$this->name}",
@@ -284,7 +305,7 @@ class ProjectSubPhase extends Model
      */
     public function startWork(string $startDate, int $durationDays, ?int $assignedTo = null, ?int $userId = null): void
     {
-        $start = \Illuminate\Support\Carbon::parse($startDate);
+        $start = Carbon::parse($startDate);
         $expectedEnd = (clone $start)->addDays($durationDays);
 
         $updateData = [
@@ -316,7 +337,7 @@ class ProjectSubPhase extends Model
             ]);
         }
 
-        \App\Services\ProjectActivityLogger::log(
+        ProjectActivityLogger::log(
             projectId: $this->phase->project_id,
             eventType: 'update',
             title: "بدء العمل على بند: {$this->name}",
@@ -339,6 +360,7 @@ class ProjectSubPhase extends Model
     {
         if ($this->status === 'approved' || $this->is_completed) {
             $isDelayedOnApproval = $this->expected_end_date && $this->approved_at && $this->approved_at->isAfter($this->expected_end_date->endOfDay());
+
             return [
                 'code' => 'completed',
                 'label' => $isDelayedOnApproval ? '✅ مكتمل (بتأخير)' : '✅ مكتمل في الموعد',
@@ -349,7 +371,7 @@ class ProjectSubPhase extends Model
         }
 
         if ($this->status === 'in_progress' || $this->status === 'submitted') {
-            if (!$this->expected_end_date) {
+            if (! $this->expected_end_date) {
                 return [
                     'code' => 'in_progress',
                     'label' => '🔨 جاري العمل',
@@ -359,11 +381,12 @@ class ProjectSubPhase extends Model
                 ];
             }
 
-            $today = \Illuminate\Support\Carbon::today();
+            $today = Carbon::today();
             $expected = $this->expected_end_date;
 
             if ($today->isAfter($expected)) {
                 $days = $today->diffInDays($expected);
+
                 return [
                     'code' => 'delayed',
                     'label' => "🔴 متأخر {$days} يوم",
@@ -385,6 +408,7 @@ class ProjectSubPhase extends Model
             }
 
             $daysLeft = $today->diffInDays($expected);
+
             return [
                 'code' => 'on_track',
                 'label' => "🟢 متبقي {$daysLeft} يوم",

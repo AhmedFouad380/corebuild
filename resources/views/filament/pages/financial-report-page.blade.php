@@ -251,6 +251,11 @@
             .kpi-label, .kpi-value, .report-title, .section-title, td, th { color: black !important; }
             .report-table { font-size: 10px !important; }
             .report-table th, .report-table td { padding: 6px 8px !important; border: 1px solid #ddd !important; }
+            /* Print every row, not only what fits in the scroll box. */
+            .table-responsive { max-height: none !important; overflow: visible !important; }
+            .report-table thead th { position: static !important; }
+            .fi-page-sub-navigation-sidebar-ctn, .fi-header { display: none !important; }
+            .kpi-grid { grid-template-columns: repeat(4, 1fr) !important; }
         }
     </style>
 
@@ -270,8 +275,11 @@
                 <button type="button" wire:click="resetFilters" class="btn-action btn-reset">
                     <span>🔄 إعادة تعيين الفلاتر</span>
                 </button>
+                <button type="button" wire:click="exportExcel" wire:loading.attr="disabled" class="btn-action btn-reset">
+                    <span>📊 تصدير Excel</span>
+                </button>
                 <button type="button" onclick="window.print()" class="btn-action btn-print">
-                    <span>🖨️ طباعة وتصدير كشف الحساب</span>
+                    <span>🖨️ طباعة / PDF</span>
                 </button>
             </div>
         </div>
@@ -304,16 +312,16 @@
             <!-- 2. Management Fees -->
             <div class="kpi-card">
                 <div class="kpi-top">
-                    <span class="kpi-label">أتعاب الإشراف (أرباح الشركة)</span>
+                    <span class="kpi-label">إيرادات الشركة</span>
                     <div class="kpi-icon-badge" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">
                         📈
                     </div>
                 </div>
                 <div class="kpi-value" style="color: #fbbf24;">
-                    {{ number_format($stats['total_fees'], 2) }}
+                    {{ number_format($stats['revenue'], 2) }}
                     <span class="kpi-unit">ج.م</span>
                 </div>
-                <div class="kpi-hint">نسب الإشراف المطبقة على العقود</div>
+                <div class="kpi-hint">إشراف {{ number_format($stats['total_fees'], 2) }} + رسوم تصميم {{ number_format($stats['design_fees'], 2) }}</div>
             </div>
 
             <!-- 3. Client Advances -->
@@ -332,20 +340,26 @@
             </div>
 
             <!-- 4. Net Balance -->
+            @php($nb = $stats['net_balance'])
             <div class="kpi-card">
                 <div class="kpi-top">
                     <span class="kpi-label">صافي الموقف المالي (رصيد العهدة)</span>
-                    <div class="kpi-icon-badge" style="background: {{ $stats['net_balance'] >= 0 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(244, 63, 94, 0.15)' }}; color: {{ $stats['net_balance'] >= 0 ? '#34d399' : '#fb7185' }};">
+                    <div class="kpi-icon-badge" style="background: {{ ($nb ?? 0) >= 0 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(244, 63, 94, 0.15)' }}; color: {{ ($nb ?? 0) >= 0 ? '#34d399' : '#fb7185' }};">
                         ⚖️
                     </div>
                 </div>
-                <div class="kpi-value" style="color: {{ $stats['net_balance'] >= 0 ? '#34d399' : '#fb7185' }};">
-                    {{ number_format($stats['net_balance'], 2) }}
-                    <span class="kpi-unit">ج.م</span>
-                </div>
-                <div class="kpi-hint" style="color: {{ $stats['net_balance'] >= 0 ? '#34d399' : '#fb7185' }}; font-weight: 600;">
-                    {{ $stats['net_balance'] >= 0 ? '✓ يوجد فائض عهدة لتغطية الأعمال' : '⚠️ مستحق على العميل (طلب دفعة)' }}
-                </div>
+                @if ($nb === null)
+                    <div class="kpi-value" style="color: #94a3b8;">—</div>
+                    <div class="kpi-hint">الرصيد مش بيتحسب وفيه فلتر نوع أو تصنيف مصروف، لأنه محتاج كل المصروفات.</div>
+                @else
+                    <div class="kpi-value" style="color: {{ $nb >= 0 ? '#34d399' : '#fb7185' }};">
+                        {{ number_format($nb, 2) }}
+                        <span class="kpi-unit">ج.م</span>
+                    </div>
+                    <div class="kpi-hint" style="color: {{ $nb >= 0 ? '#34d399' : '#fb7185' }}; font-weight: 600;">
+                        {{ $nb >= 0 ? '✓ يوجد فائض عهدة لتغطية الأعمال' : '⚠️ مستحق على العميل (طلب دفعة)' }}
+                    </div>
+                @endif
             </div>
         </div>
 
@@ -368,6 +382,7 @@
                             <th>أتعاب الإشراف</th>
                             <th>إجمالي المطالبة</th>
                             <th>العهدة المسددة</th>
+                            <th>رسوم تصميم</th>
                             <th>رصيد العميل</th>
                             <th>حالة الرصيد</th>
                         </tr>
@@ -384,11 +399,14 @@
                                 <td style="color: #fbbf24; font-family: monospace;">{{ number_format($p->display_fees, 2) }} ج.م</td>
                                 <td style="color: #ffffff; font-family: monospace; font-weight: 700;">{{ number_format($p->display_billed, 2) }} ج.م</td>
                                 <td style="color: #34d399; font-family: monospace; font-weight: 700;">{{ number_format($p->display_paid, 2) }} ج.م</td>
-                                <td style="font-family: monospace; font-weight: 800; color: {{ $p->display_balance >= 0 ? '#34d399' : '#fb7185' }};">
-                                    {{ number_format($p->display_balance, 2) }} ج.م
+                                <td style="color: #fbbf24; font-family: monospace;">{{ number_format($p->display_design_fees, 2) }} ج.م</td>
+                                <td style="font-family: monospace; font-weight: 800; color: {{ ($p->display_balance ?? 0) >= 0 ? '#34d399' : '#fb7185' }};">
+                                    {{ $p->display_balance === null ? '—' : number_format($p->display_balance, 2).' ج.م' }}
                                 </td>
                                 <td>
-                                    @if ($p->display_balance > 0)
+                                    @if ($p->display_balance === null)
+                                        <span style="color: #64748b;">—</span>
+                                    @elseif ($p->display_balance > 0)
                                         <span class="badge-status" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);">
                                             فائض عهدة
                                         </span>
@@ -405,7 +423,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" style="text-align: center; color: #64748b; padding: 30px;">لا توجد مشاريع مطابقة للفلاتر المحددة.</td>
+                                <td colspan="10" style="text-align: center; color: #64748b; padding: 30px;">لا توجد مشاريع مطابقة للفلاتر المحددة.</td>
                             </tr>
                         @endforelse
                     </tbody>

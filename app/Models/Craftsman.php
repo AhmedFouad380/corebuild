@@ -45,6 +45,11 @@ class Craftsman extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function payments(): HasMany
+    {
+        return $this->hasMany(CraftsmanPayment::class);
+    }
+
     public function assignments(): HasMany
     {
         return $this->hasMany(CraftsmanAssignment::class)->orderByDesc('start_date');

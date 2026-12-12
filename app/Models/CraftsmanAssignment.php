@@ -6,10 +6,12 @@ use App\Enums\CraftsmanAssignmentStatus;
 use App\Enums\CraftsmanRateType;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Concerns\BelongsToVisibleProject;
+use App\Services\CraftsmanPaymentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -34,6 +36,13 @@ class CraftsmanAssignment extends Model
         'status',
         'rate_type',
         'agreed_amount',
+        'unit_rate',
+        'agreed_quantity',
+        'advance_amount',
+        'retention_percent',
+        'budget_line_id',
+        'final_amount',
+        'handed_over_at',
         'notes',
     ];
 
@@ -46,6 +55,12 @@ class CraftsmanAssignment extends Model
         'status' => CraftsmanAssignmentStatus::class,
         'rate_type' => CraftsmanRateType::class,
         'agreed_amount' => 'decimal:2',
+        'unit_rate' => 'decimal:2',
+        'agreed_quantity' => 'decimal:3',
+        'advance_amount' => 'decimal:2',
+        'retention_percent' => 'decimal:2',
+        'final_amount' => 'decimal:2',
+        'handed_over_at' => 'date',
     ];
 
     protected $attributes = [
@@ -59,10 +74,17 @@ class CraftsmanAssignment extends Model
         });
 
         static::saving(function (self $assignment) {
+            // By the unit or by the day, the total is the rate times the quantity.
+            if ($assignment->usesUnitRate() && $assignment->unit_rate !== null && $assignment->agreed_quantity !== null) {
+                $assignment->agreed_amount = round((float) $assignment->unit_rate * (float) $assignment->agreed_quantity, 2);
+            }
+
             $assignment->normalizeSchedule();
             $assignment->alignPhases();
             $assignment->stampActualDates();
         });
+
+        static::saved(fn (self $assignment) => app(CraftsmanPaymentService::class)->syncAdvance($assignment));
     }
 
     public static function endDateFor(Carbon|string $start, int $durationDays): Carbon
@@ -179,6 +201,50 @@ class CraftsmanAssignment extends Model
             $this->actual_start_date ??= $this->start_date->min(today());
             $this->actual_end_date ??= today();
         }
+    }
+
+    /** By the unit or by the day: what he earns is a rate times a quantity. */
+    public function usesUnitRate(): bool
+    {
+        return in_array($this->rate_type, [CraftsmanRateType::PerUnit, CraftsmanRateType::Daily], true);
+    }
+
+    /** The settled total after handover, or the agreed one before it. */
+    public function contractTotal(): float
+    {
+        return (float) ($this->final_amount ?? $this->agreed_amount ?? 0);
+    }
+
+    /** What he was actually handed so far. */
+    public function paidTotal(): float
+    {
+        return round((float) $this->payments()->where('status', CraftsmanPayment::PAID)->sum('paid_amount'), 2);
+    }
+
+    /** Payments worked out but not handed over yet. */
+    public function pendingTotal(): float
+    {
+        return round((float) $this->payments()->where('status', CraftsmanPayment::DUE)->sum('due_amount'), 2);
+    }
+
+    public function balance(): float
+    {
+        return round($this->contractTotal() - $this->paidTotal(), 2);
+    }
+
+    public function isSettled(): bool
+    {
+        return $this->final_amount !== null;
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(CraftsmanPayment::class);
+    }
+
+    public function budgetLine(): BelongsTo
+    {
+        return $this->belongsTo(BudgetLine::class);
     }
 
     public function project(): BelongsTo

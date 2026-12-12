@@ -2,20 +2,20 @@
 
 namespace App\Filament\Resources\ProjectResource\Pages;
 
+use App\Enums\ServiceScope;
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectPhasesCardsWidget;
-use App\Enums\ServiceScope;
 use App\Models\ProjectTemplate;
 use App\Services\ExecutionHandoverService;
 use App\Services\ExecutionPhasesBuilder;
 use App\Services\InitialScheduleService;
 use Carbon\CarbonImmutable;
+use Filament\Actions;
 use Filament\Forms;
 use Filament\Notifications\Notification;
-use Illuminate\Support\HtmlString;
-use Filament\Actions;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\HtmlString;
 
 class ViewProject extends ViewRecord
 {
@@ -24,6 +24,12 @@ class ViewProject extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('statement')
+                ->label('كشف الحساب')
+                ->icon('heroicon-o-document-chart-bar')
+                ->color('success')
+                ->visible(fn (): bool => ProjectStatement::canView($this->record))
+                ->url(fn () => ProjectResource::getUrl('statement', ['record' => $this->record])),
             Actions\Action::make('initial_schedule')
                 ->label('الجدول المبدئي')
                 ->icon('heroicon-o-calendar-days')

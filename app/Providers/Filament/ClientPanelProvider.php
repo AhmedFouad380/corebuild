@@ -28,6 +28,8 @@ class ClientPanelProvider extends PanelProvider
             ->id('client')
             ->path('client')
             ->login()
+            ->databaseNotifications()
+            ->databaseNotificationsPolling('30s')
             ->brandName('إتقان | بوابة العملاء')
             ->colors([
                 'primary' => Color::Amber,
