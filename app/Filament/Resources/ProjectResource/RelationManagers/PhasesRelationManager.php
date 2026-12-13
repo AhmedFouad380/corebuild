@@ -4,23 +4,27 @@ namespace App\Filament\Resources\ProjectResource\RelationManagers;
 
 use App\Models\ProjectPhase;
 use App\Models\ProjectSubPhase;
-use App\Models\ProjectSubPhaseQuestion;
 use App\Models\SubPhaseSubmission;
 use App\Models\User;
+use App\Services\ExecutionPhasesBuilder;
+use App\Support\ProofUpload;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class PhasesRelationManager extends RelationManager
 {
     protected static string $relationship = 'phases';
+
     protected static ?string $title = 'شجرة المراحل التنفيذية للمشروع';
+
     protected static ?string $modelLabel = 'مرحلة رئيسية';
+
     protected static ?string $pluralModelLabel = 'مراحل المشروع التنفيذية';
 
     public function form(Form $form): Form
@@ -171,7 +175,7 @@ class PhasesRelationManager extends RelationManager
                                     ->itemLabel(fn (array $state): ?string => $state['question_text'] ?? 'سؤال فحص جديد'),
                             ])
                             ->collapsible()
-                            ->itemLabel(fn (array $state): ?string => ($state['name'] ?? 'بند فرعي') . ' [' . ($state['weight'] ?? 0) . '%]'),
+                            ->itemLabel(fn (array $state): ?string => ($state['name'] ?? 'بند فرعي').' ['.($state['weight'] ?? 0).'%]'),
                     ]),
             ]);
     }
@@ -202,7 +206,7 @@ class PhasesRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('progress_percentage')
                     ->visible(fn (): bool => (bool) auth()->user()?->canSeeProjectProgress())
                     ->label('نسبة إنجاز المرحلة')
-                    ->formatStateUsing(fn ($state) => number_format((float) $state, 1) . '%')
+                    ->formatStateUsing(fn ($state) => number_format((float) $state, 1).'%')
                     ->badge()
                     ->color(fn ($state) => match (true) {
                         $state >= 100 => 'success',
@@ -233,17 +237,17 @@ class PhasesRelationManager extends RelationManager
             ->defaultSort('order_index')
             ->headerActions([
                 Tables\Actions\Action::make('build_execution_phases')
-                    ->label(fn () => app(\App\Services\ExecutionPhasesBuilder::class)->hasGeneratedPhases($this->getOwnerRecord())
+                    ->label(fn () => app(ExecutionPhasesBuilder::class)->hasGeneratedPhases($this->getOwnerRecord())
                         ? 'تحديث مراحل التنفيذ من المقايسة'
                         : 'بناء مراحل التنفيذ من المقايسة')
                     ->icon('heroicon-o-sparkles')
                     ->color('warning')
                     ->authorize(fn (): bool => (bool) auth()->user()?->can('create_phases'))
-                    ->visible(fn () => app(\App\Services\ExecutionPhasesBuilder::class)->blocker($this->getOwnerRecord()) === null)
+                    ->visible(fn () => app(ExecutionPhasesBuilder::class)->blocker($this->getOwnerRecord()) === null)
                     ->requiresConfirmation()
                     ->modalDescription('مرحلة لكل باب في المقايسة المعتمدة (بترتيب التنفيذ)، وجواها بند لكل نوع شغل بوزنه من التكلفة ومدته من الجدول التفصيلي، ومرحلة استلام موقع في الأول وتسليم في الآخر. البنود اللي اتبنت قبل كده بتتحدث مكانها.')
                     ->action(function () {
-                        $result = app(\App\Services\ExecutionPhasesBuilder::class)->build($this->getOwnerRecord(), auth()->user());
+                        $result = app(ExecutionPhasesBuilder::class)->build($this->getOwnerRecord(), auth()->user());
                         Notification::make()->success()->title("اتبنت {$result['phases']} مرحلة و{$result['stages']} بند")->send();
                     }),
                 Tables\Actions\CreateAction::make(),
@@ -274,7 +278,7 @@ class PhasesRelationManager extends RelationManager
                             $subComponents = [
                                 Forms\Components\Placeholder::make("info_{$subPhase->id}")
                                     ->label("بند: {$subPhase->name} (الوزن: {$subPhase->weight}%)")
-                                    ->content("الحالة الحالية: {$statusBadge} | المكلف: " . ($subPhase->assignedUser?->name ?? 'الجميع')),
+                                    ->content("الحالة الحالية: {$statusBadge} | المكلف: ".($subPhase->assignedUser?->name ?? 'الجميع')),
                             ];
 
                             // Dynamic Questions form
@@ -312,11 +316,8 @@ class PhasesRelationManager extends RelationManager
                                 }
 
                                 if ($question->requires_attachment) {
-                                    $subComponents[] = Forms\Components\FileUpload::make($attachKey)
-                                        ->label("📷 صورة إثبات مطلوبة: " . ($question->attachment_instructions ?: $question->question_text))
-                                        ->disk('public')
-                                        ->directory('submissions')
-                                        ->image();
+                                    $subComponents[] = ProofUpload::make($attachKey)
+                                        ->label('📎 مرفق إثبات مطلوب: '.($question->attachment_instructions ?: $question->question_text));
                                 }
                             }
 
@@ -325,7 +326,7 @@ class PhasesRelationManager extends RelationManager
                                 ->rows(2);
 
                             $subComponents[] = Forms\Components\Toggle::make("approve_{$subPhase->id}")
-                                ->label("اعتماد هذا البند فوراً واحتسابه في نسبة إنجاز المشروع")
+                                ->label('اعتماد هذا البند فوراً واحتسابه في نسبة إنجاز المشروع')
                                 ->default($subPhase->status === 'approved')
                                 ->disabled(isset($locks[$subPhase->id]) || isset($paymentLocks[$subPhase->id]) || $subPhase->requires_client_approval)
                                 ->helperText(match (true) {
@@ -354,7 +355,7 @@ class PhasesRelationManager extends RelationManager
                                     continue;
                                 }
 
-                                $isApproved = !empty($data["approve_{$subPhase->id}"])
+                                $isApproved = ! empty($data["approve_{$subPhase->id}"])
                                     && ! $subPhase->requires_client_approval
                                     && auth()->user()?->can('approve_subphases');
                                 $notes = $data["notes_{$subPhase->id}"] ?? null;

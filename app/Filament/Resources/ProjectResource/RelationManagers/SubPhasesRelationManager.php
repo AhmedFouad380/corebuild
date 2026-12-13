@@ -11,6 +11,7 @@ use App\Services\Notifications\Links;
 use App\Services\Notifications\Notifier;
 use App\Services\Notifications\Recipients;
 use App\Services\ProjectActivityLogger;
+use App\Support\ProofUpload;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -20,7 +21,6 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\HtmlString;
 
 class SubPhasesRelationManager extends RelationManager
 {
@@ -240,7 +240,7 @@ class SubPhasesRelationManager extends RelationManager
                     ->icon('heroicon-m-clipboard-document-check')
                     ->color('primary')
                     ->modalHeading(fn (ProjectSubPhase $record) => "تسجيل إنجاز بند: {$record->name} (وزن: {$record->weight}%)")
-                    ->modalDescription('أجب على أسئلة الفحص المحددة لهذا البند وارفق صور الإثبات من الموقع.')
+                    ->modalDescription('أجب على أسئلة الفحص المحددة لهذا البند وارفق صور أو ملفات PDF تثبت الإنجاز.')
                     ->form(function (ProjectSubPhase $record) {
                         $questions = $record->questions()->orderBy('order_index')->get();
                         $components = [];
@@ -291,20 +291,14 @@ class SubPhasesRelationManager extends RelationManager
                             }
 
                             if ($question->requires_attachment) {
-                                $components[] = Forms\Components\FileUpload::make($attachKey)
-                                    ->label('📷 صورة مطلوبة: '.($question->attachment_instructions ?: $question->question_text))
-                                    ->disk('public')
-                                    ->directory('submissions')
-                                    ->image()
+                                $components[] = ProofUpload::make($attachKey)
+                                    ->label('📎 مرفق مطلوب: '.($question->attachment_instructions ?: $question->question_text))
                                     ->required($question->is_required);
                             }
                         }
 
-                        $components[] = Forms\Components\FileUpload::make('general_attachment')
-                            ->label('صور عامة لإثبات إنجاز البند')
-                            ->disk('public')
-                            ->directory('submissions')
-                            ->image();
+                        $components[] = ProofUpload::make('general_attachment')
+                            ->label('صورة أو ملف PDF لإثبات إنجاز البند');
 
                         $components[] = Forms\Components\Textarea::make('notes')
                             ->label('ملاحظات الفني / المشرف في الموقع')
@@ -352,7 +346,8 @@ class SubPhasesRelationManager extends RelationManager
                                 $submission->attachments()->create([
                                     'file_path' => $data['general_attachment'],
                                     'file_name' => basename($data['general_attachment']),
-                                    'photo_type' => 'after',
+                                    'file_type' => ProofUpload::type($data['general_attachment']),
+                                    'photo_type' => ProofUpload::isPdf($data['general_attachment']) ? 'document' : 'after',
                                 ]);
                             }
 
@@ -476,9 +471,15 @@ class SubPhasesRelationManager extends RelationManager
 
                             if ($ans->attachment_path) {
                                 $components[] = Forms\Components\Placeholder::make("img_{$ans->id}")
-                                    ->label("📷 الصورة المرفقة لـ ({$qText})")
-                                    ->content(new HtmlString("<img src='/storage/{$ans->attachment_path}' style='max-height: 200px; border-radius: 12px; border: 1px solid #475569;' />"));
+                                    ->label("📎 المرفق الخاص بـ ({$qText})")
+                                    ->content(ProofUpload::preview($ans->attachment_path));
                             }
+                        }
+
+                        foreach ($latest->attachments as $file) {
+                            $components[] = Forms\Components\Placeholder::make("file_{$file->id}")
+                                ->label('📎 مرفق إثبات الإنجاز')
+                                ->content(ProofUpload::preview($file->file_path));
                         }
 
                         return $components;
