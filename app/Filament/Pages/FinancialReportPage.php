@@ -117,6 +117,7 @@ class FinancialReportPage extends Page implements HasForms
     {
         return ProjectExpense::query()
             ->visibleTo(auth()->user())
+            ->inLiveProjects()
             ->with(['project', 'category', 'type'])
             ->where('status', 'approved')
             ->when($this->project_id, fn ($q, $id) => $q->where('project_id', $id))
@@ -132,6 +133,7 @@ class FinancialReportPage extends Page implements HasForms
     {
         return ClientPayment::query()
             ->visibleTo(auth()->user())
+            ->inLiveProjects()
             ->with(['project', 'client'])
             ->when($this->project_id, fn ($q, $id) => $q->where('project_id', $id))
             ->when($this->client_id, fn ($q, $id) => $q->where('client_id', $id))
@@ -197,6 +199,7 @@ class FinancialReportPage extends Page implements HasForms
     {
         return ProjectPaymentMilestone::query()
             ->visibleTo(auth()->user())
+            ->inLiveProjects()
             ->with('project.client')
             ->whereNotNull('paid_at')
             ->when($this->project_id, fn ($q, $id) => $q->where('project_id', $id))

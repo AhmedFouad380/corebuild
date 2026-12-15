@@ -25,6 +25,15 @@ trait BelongsToVisibleProject
         });
     }
 
+    /**
+     * Leaves out records of deleted projects: their money no longer counts in totals,
+     * though the rows are kept in case the project is restored.
+     */
+    public function scopeInLiveProjects(Builder $query): Builder
+    {
+        return $query->whereIn($query->qualifyColumn('project_id'), Project::query()->select('id'));
+    }
+
     public function scopeVisibleTo(Builder $query, ?User $user): Builder
     {
         if ($user === null || $user->can('view_all_projects')) {

@@ -25,9 +25,9 @@ class StatsOverviewWidget extends BaseWidget
     {
         $activeProjectsCount = Project::whereIn('status', ['in_progress', 'planned'])->count();
         $avgProgress = Project::where('status', 'in_progress')->avg('progress_percentage') ?? 0;
-        $totalProjectExpenses = ProjectExpense::where('status', 'approved')->sum('amount');
-        $totalFeesEarned = (float) ProjectExpense::where('status', 'approved')->sum('management_fee_amount');
-        $designFees = (float) ProjectPaymentMilestone::whereNotNull('paid_at')->sum('amount');
+        // Money of deleted projects is left out (inLiveProjects).
+        $totalFeesEarned = (float) ProjectExpense::query()->inLiveProjects()->where('status', 'approved')->sum('management_fee_amount');
+        $designFees = (float) ProjectPaymentMilestone::query()->inLiveProjects()->whereNotNull('paid_at')->sum('amount');
         $revenue = $totalFeesEarned + $designFees;
 
         $totalCompanyExpenses = (float) CompanyExpense::where('status', 'approved')->sum('amount');

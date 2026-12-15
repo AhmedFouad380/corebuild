@@ -25,6 +25,7 @@ class ExpensesByCategoryChartWidget extends ChartWidget
             // Left join: an expense without a category still counts, under "بدون تصنيف".
             ->leftJoin('expense_categories', 'project_expenses.expense_category_id', '=', 'expense_categories.id')
             ->where('project_expenses.status', 'approved')
+            ->inLiveProjects()
             ->select(DB::raw("COALESCE(expense_categories.name, 'بدون تصنيف') as category_name"), DB::raw('SUM(project_expenses.amount) as total_amount'))
             ->groupBy(DB::raw("COALESCE(expense_categories.name, 'بدون تصنيف')"))
             ->orderByDesc('total_amount')

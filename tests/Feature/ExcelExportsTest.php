@@ -10,6 +10,7 @@ use App\Filament\Resources\ProjectResource\Pages\ProjectAccounts;
 use App\Filament\Resources\ProjectResource\Pages\ProjectSupply;
 use App\Filament\Resources\ProjectResource\RelationManagers\ClientPaymentsRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ExpensesRelationManager;
+use App\Filament\Widgets\StatsOverviewWidget;
 use App\Models\ClientPayment;
 use App\Models\ExpenseType;
 use App\Models\Project;
@@ -96,6 +97,34 @@ class ExcelExportsTest extends TestCase
         unlink($path);
 
         return $sheets;
+    }
+
+    public function test_money_of_a_deleted_project_is_left_out_of_the_report_and_dashboard(): void
+    {
+        $deleted = $this->makeProject();
+        $this->pay($deleted, 8_000);
+        $this->expense($deleted, 2_000);
+        $deleted->paymentMilestones()->create(['title' => 'رسوم التصميم', 'amount' => 20_000])
+            ->update(['paid_at' => '2026-12-07', 'treasury_id' => $this->company->id, 'payment_method' => 'cash', 'received_by' => $this->admin->id]);
+
+        $this->assertSame(21_500.0, Livewire::test(FinancialReportPage::class)->instance()->getSummaryStats()['design_fees']);
+
+        $deleted->delete();
+
+        $stats = Livewire::test(FinancialReportPage::class)->instance()->getSummaryStats();
+        $this->assertSame(4000.0, $stats['total_expenses']);
+        $this->assertSame(1500.0, $stats['design_fees']);
+        $this->assertSame(1900.0, $stats['revenue']);
+        $this->assertSame(10_000.0, $stats['total_paid']);
+
+        Livewire::test(StatsOverviewWidget::class)
+            ->assertSee('1,900.00')
+            ->assertSee('رسوم تصميم: 1,500')
+            ->assertDontSee('21,900.00');
+
+        // Restoring the project brings its money back.
+        $deleted->restore();
+        $this->assertSame(21_500.0, Livewire::test(FinancialReportPage::class)->instance()->getSummaryStats()['design_fees']);
     }
 
     public function test_the_financial_report_counts_design_fees_as_revenue_and_exports_every_sheet(): void

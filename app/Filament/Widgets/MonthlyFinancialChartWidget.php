@@ -42,13 +42,13 @@ class MonthlyFinancialChartWidget extends ChartWidget
             default => "DATE_FORMAT(payment_date, '%Y-%m')",
         };
 
-        $expensesPerMonth = ProjectExpense::where('status', 'approved')
+        $expensesPerMonth = ProjectExpense::query()->inLiveProjects()->where('status', 'approved')
             ->select(DB::raw("{$expenseMonthExpr} as period"), DB::raw('SUM(amount) as total_expenses'), DB::raw('SUM(management_fee_amount) as total_fees'))
             ->groupBy(DB::raw($expenseMonthExpr))
             ->pluck('total_expenses', 'period')
             ->toArray();
 
-        $feesPerMonth = ProjectExpense::where('status', 'approved')
+        $feesPerMonth = ProjectExpense::query()->inLiveProjects()->where('status', 'approved')
             ->select(DB::raw("{$expenseMonthExpr} as period"), DB::raw('SUM(management_fee_amount) as total_fees'))
             ->groupBy(DB::raw($expenseMonthExpr))
             ->pluck('total_fees', 'period')
@@ -62,6 +62,7 @@ class MonthlyFinancialChartWidget extends ChartWidget
 
         // Collected design and visit fees: company revenue, like the management fee.
         $designFeesPerMonth = ProjectPaymentMilestone::query()
+            ->inLiveProjects()
             ->whereNotNull('paid_at')
             ->select(DB::raw("{$paidMonthExpr} as period"), DB::raw('SUM(amount) as total'))
             ->groupBy(DB::raw($paidMonthExpr))
@@ -69,6 +70,7 @@ class MonthlyFinancialChartWidget extends ChartWidget
             ->toArray();
 
         $paymentsPerMonth = ClientPayment::query()
+            ->inLiveProjects()
             ->select(DB::raw("{$paymentMonthExpr} as period"), DB::raw('SUM(amount) as total_paid'))
             ->groupBy(DB::raw($paymentMonthExpr))
             ->pluck('total_paid', 'period')
